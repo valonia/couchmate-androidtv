@@ -360,7 +360,8 @@ fun PlayerScreen(sync: SyncClient, api: Api, fullscreen: Boolean = true, onExit:
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            // No background of its own: the window is already black, and every full-screen layer costs the
+            // Chromecast's GPU on every frame (menus over the video lagged).
             // Back in the queue closes it at once. Otherwise Compose uses the first Back to take the focus off the
             // list (the panel stays, nothing is marked) and only the second one closes it.
             // The same for every panel (the channel list, the settings, the queue): Back closes the one on top.
