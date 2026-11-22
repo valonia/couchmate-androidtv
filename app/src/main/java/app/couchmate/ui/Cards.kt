@@ -111,7 +111,7 @@ fun LandscapeCard(item: Item, api: Api, playing: Boolean, onClick: () -> Unit, m
     ) {
         Column {
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
-                Thumb(api.abs(item.image), item.subtitle ?: item.title, Modifier.fillMaxSize(), fit = false, corner = 12.dp)
+                Thumb(api.abs(item.image), item.subtitle ?: item.title, Modifier.fillMaxSize(), fit = false, corner = 0.dp) // the Surface clips
                 Row(Modifier.align(Alignment.TopStart).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (item.live) LiveBadge()
                     item.viewers?.let {

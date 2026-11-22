@@ -173,8 +173,12 @@ fun Thumb(
     fit: Boolean = true,
     corner: Dp = 6.dp,
 ) {
+    // Drawn cheaply – the Chromecast's GPU redraws every card on every frame while a list scrolls: no rounded
+    // clip when the card around it already clips (corner = 0), and no background under a cover picture once it is there.
+    var loaded by remember(url) { mutableStateOf(false) }
     Box(
-        modifier.clip(RoundedCornerShape(corner)).background(Palette.PanelHi),
+        modifier.then(if (corner > 0.dp) Modifier.clip(RoundedCornerShape(corner)) else Modifier)
+            .then(if (fit || !loaded) Modifier.background(Palette.PanelHi) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
         // Logos (fit) get initials, posters get the whole title – always centred.
@@ -208,7 +212,6 @@ fun Thumb(
             }
         }
         // The text shows until the picture is there (a plain image – cheaper than one composed per state).
-        var loaded by remember(url) { mutableStateOf(false) }
         if (url == null || !loaded) initials()
         if (url != null) coil.compose.AsyncImage(
             model = url,
@@ -406,10 +409,11 @@ fun PosterCard(
             border = ClickableSurfaceDefaults.border(
                 focusedBorder = Border(BorderStroke(3.dp, Color.White), shape = RoundedCornerShape(8.dp)),
             ),
-            colors = ClickableSurfaceDefaults.colors(containerColor = Palette.PanelHi, focusedContainerColor = Palette.PanelHi),
+            // Transparent: the picture covers it (and Thumb has its own background while it loads).
+            colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Color.Transparent),
         ) {
             Box(Modifier.fillMaxSize()) {
-                Thumb(iconUrl, title, Modifier.fillMaxSize(), fit = false, corner = 8.dp)
+                Thumb(iconUrl, title, Modifier.fillMaxSize(), fit = false, corner = 0.dp) // the Surface clips
                 if (favorite) {
                     Text(
                         "★", fontSize = 15.sp, color = Palette.Gold,
