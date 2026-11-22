@@ -142,6 +142,10 @@ fun Room(prefs: Prefs, seenMedia: String?, onSeen: (String?) -> Unit, onReconnec
         if (st.media != null && st.action == "load" && st.changedBy == sync.name && !inPlayer) fullscreenHint = true
     }
     LaunchedEffect(fullscreenHint, mediaKey) { if (fullscreenHint) { delay(6000); fullscreenHint = false } }
+    // Something you picked is on its way (the plugin finds the stream first) – shown straight away, so the
+    // click is seen even when that takes a few seconds. Given up on after 30 s (no answer from the server).
+    val starting by sync.starting.collectAsState()
+    LaunchedEffect(starting?.key) { if (starting != null) { delay(30_000); sync.starting.value = null } }
 
     // The menu's state (chosen entry, group, detail page, row and scroll) is kept while the player shows,
     // so you come back to where you were.
@@ -158,9 +162,16 @@ fun Room(prefs: Prefs, seenMedia: String?, onSeen: (String?) -> Unit, onReconnec
                 }
             }
         }
-        if (fullscreenHint && playing && !inPlayer) {
+        val hint = when {
+            inPlayer -> null
+            starting?.again == true -> tr("Fullscreen as soon as it starts")
+            starting != null -> tr("Starting {title} …", "title" to starting!!.title)
+            fullscreenHint && playing -> tr("Press OK again for fullscreen")
+            else -> null
+        }
+        if (hint != null) {
             Text(
-                tr("Press OK again for fullscreen"), fontSize = 17.sp, color = Color.White,
+                hint, fontSize = 17.sp, color = Color.White,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 40.dp)
                     .background(Color(0xE61A1F29), RoundedCornerShape(50)).padding(horizontal = 24.dp, vertical = 12.dp),
             )

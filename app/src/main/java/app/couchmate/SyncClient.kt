@@ -158,10 +158,10 @@ class SyncClient(
                 val st = parseState(o.getJSONObject("state"))
                 state.value = st
                 // What we started has arrived: open the fullscreen if it was picked again while it was starting.
-                val p = pending
-                if (p != null && st.media?.key == p.first) {
-                    pending = null
-                    if (p.second) android.os.Handler(android.os.Looper.getMainLooper()).post { onPickedPlaying?.invoke() }
+                val p = starting.value
+                if (p != null && st.media?.key == p.key) {
+                    starting.value = null
+                    if (p.again) android.os.Handler(android.os.Looper.getMainLooper()).post { onPickedPlaying?.invoke() }
                 }
             }
             "chat" -> {
@@ -209,7 +209,7 @@ class SyncClient(
             "history_changed" -> historyVersion.value++
             "notice" -> o.optStringOrNull("text")?.let { notice.value = System.currentTimeMillis() to it }
             "name" -> o.optStringOrNull("name")?.takeIf { it.isNotBlank() && it != name }?.let { name = it; onRenamed(it) }
-            "error" -> { pending = null; o.optStringOrNull("text")?.let { notice.value = System.currentTimeMillis() to it } }
+            "error" -> { starting.value = null; o.optStringOrNull("text")?.let { notice.value = System.currentTimeMillis() to it } }
         }
     }
 
@@ -285,8 +285,9 @@ class SyncClient(
     /** Called when you pick what already plays (the second click) – the app shows it in fullscreen. */
     var onPickedPlaying: (() -> Unit)? = null
 
-    /** What we asked to play and the server has not started yet: (key, picked again, when). */
-    @Volatile private var pending: Triple<String, Boolean, Long>? = null
+    /** What we asked to play and the server has not started yet (the app shows "Starting …" meanwhile). */
+    data class Starting(val key: String, val title: String, val again: Boolean, val at: Long)
+    val starting = MutableStateFlow<Starting?>(null)
 
     /**
      * Plays an item for everyone. [position] = where to start (seconds), e.g. when resuming.
@@ -298,11 +299,11 @@ class SyncClient(
         if (!exact && state.value?.media?.key == item.key) { onPickedPlaying?.invoke(); return }
         // Still starting (the server asks the plugin for the stream first, which can take a few seconds):
         // picking it again means "fullscreen when it starts", not "start it over".
-        val p = pending
-        if (!exact && p != null && p.first == item.key && System.currentTimeMillis() - p.third < 30_000) {
-            pending = Triple(p.first, true, p.third); return
+        val p = starting.value
+        if (!exact && p != null && p.key == item.key && System.currentTimeMillis() - p.at < 30_000) {
+            starting.value = p.copy(again = true); return
         }
-        pending = Triple(item.key, false, System.currentTimeMillis())
+        starting.value = Starting(item.key, item.title, false, System.currentTimeMillis())
         val meta = JSONObject().put("title", item.title).put("subtitle", item.subtitle).put("image", item.image)
             .put("kind", item.kind).put("live", item.live)
         send(JSONObject().put("type", "load").put("plugin", item.plugin).put("id", item.id).put("position", position).put("meta", meta))
