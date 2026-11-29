@@ -150,7 +150,10 @@ fun FavoritesScreen(sync: SyncClient, api: Api) {
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 12.dp, bottom = 14.dp)) {
             Text(tr("Favorites"), fontSize = 24.sp, fontWeight = FontWeight.Bold)
-            Text("   " + tr("Shared with everyone in the room  ·  Hold OK: remove (channels: guide)"), fontSize = 15.sp, color = Palette.Faint)
+            // Standalone: no room to share with – only the hint.
+            val standalone = androidx.compose.ui.platform.LocalContext.current.let { remember { app.couchmate.Prefs(it).standalone } }
+            Text("   " + if (standalone) tr("Hold OK: remove (channels: guide)") else tr("Shared with everyone in the room  ·  Hold OK: remove (channels: guide)"),
+                fontSize = 15.sp, color = Palette.Faint)
         }
 
         if (favorites.isEmpty() && reminders.isEmpty()) {

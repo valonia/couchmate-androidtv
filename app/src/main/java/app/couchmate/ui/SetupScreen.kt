@@ -3,6 +3,7 @@
 package app.couchmate.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -146,7 +147,7 @@ fun SettingsDialog(prefs: Prefs, onClose: () -> Unit, onReconnect: () -> Unit, o
                     onCancel = { leave(onClose) },
                     onLanguage = onLanguage,
                     title = tr("Settings"),
-                    modifier = Modifier.width(780.dp).fillMaxHeight()
+                    modifier = Modifier.width(520.dp).fillMaxHeight()
                         .background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color(0xFF0D1015), Color(0xFF0A0C10))))
                         // Focus stays in the panel (it never wanders to the menu behind it); Back closes it.
                         .focusProperties { exit = { androidx.compose.ui.focus.FocusRequester.Cancel } }
@@ -336,14 +337,14 @@ private fun SettingsForm(
 
     androidx.compose.foundation.layout.Box(modifier) {
     Column(
-        Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 36.dp, vertical = 30.dp),
-        verticalArrangement = Arrangement.spacedBy(28.dp),
+        Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 28.dp, vertical = 26.dp),
+        verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
-        if (title != null) Text(title, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Palette.Text)
+        if (title != null) Text(title, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Palette.Text)
 
         SettingsSection(tr("Profile"), if (standalone) tr("Your name on this TV.") else tr("The name the others see when you join.")) {
             Field(tr("Your name"), name, tr("e.g. Bob"), KeyboardType.Text,
-                Modifier.fillMaxWidth(0.6f).then(if (!prefs.isConfigured) Modifier.focusRequester(firstFocus) else Modifier)) { name = it }
+                Modifier.widthIn(max = 560.dp).fillMaxWidth().then(if (!prefs.isConfigured) Modifier.focusRequester(firstFocus) else Modifier)) { name = it }
         }
 
         SettingsSection(tr("Language"), tr("Menus and buttons in the TV's language. Applies only on this TV.")) {
@@ -351,7 +352,7 @@ private fun SettingsForm(
             // The TV's language, English, and every language the app carries – each named in its own language.
             val languages = listOf(SelectOption("auto", tr("Same as the TV ({language})", "language" to system)), SelectOption("en", "English")) +
                 I18n.bundled.map { code -> SelectOption(code, java.util.Locale(code).let { it.getDisplayLanguage(it).replaceFirstChar { c -> c.uppercase(it) } }) }
-            SelectField(languages, language, Modifier.fillMaxWidth(0.6f)) { code ->
+            SelectField(languages, language, Modifier.widthIn(max = 560.dp).fillMaxWidth()) { code ->
                 language = code
                 prefs.language = code
                 I18n.configure(context, code)
@@ -370,7 +371,7 @@ private fun SettingsForm(
                     SelectOption("standalone", tr("Standalone"), tr("Watch your IPTV provider on this TV – no server needed.")),
                     SelectOption("server", tr("Server"), tr("Connect to a {app} server and watch together with others, perfectly in sync.", "app" to APP_NAME)),
                 ),
-                mode, Modifier.fillMaxWidth(0.6f),
+                mode, Modifier.widthIn(max = 560.dp).fillMaxWidth(),
             ) { mode = it }
         }
 
@@ -389,7 +390,7 @@ private fun SettingsForm(
             tr("Your IPTV providers: Xtream codes (server, username and password) or an M3U playlist. Each one gets rows of its own in the menu. Only add a provider you have the right to use."),
         ) {
             if (editId != null) {
-                Field(tr("Name"), eName, tr("e.g. My provider"), KeyboardType.Text, Modifier.fillMaxWidth(0.6f).focusRequester(nameFocus)) { eName = it }
+                Field(tr("Name"), eName, tr("e.g. My provider"), KeyboardType.Text, Modifier.widthIn(max = 560.dp).fillMaxWidth().focusRequester(nameFocus)) { eName = it }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Pill("Xtream", selected = source == "xtream", onClick = { source = "xtream" })
                     Pill("M3U", selected = source == "m3u", onClick = { source = "m3u" })
@@ -473,7 +474,7 @@ private fun PlaylistCard(
 ) {
     Row(
         // The same box as the fields and drop-downs above it.
-        Modifier.fillMaxWidth(0.6f).background(Palette.Bg, RoundedCornerShape(12.dp))
+        Modifier.widthIn(max = 560.dp).fillMaxWidth().background(Palette.Bg, RoundedCornerShape(12.dp))
             .border(1.dp, Palette.Line, RoundedCornerShape(12.dp)).padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -552,7 +553,7 @@ private fun RoundIconButton(icon: androidx.compose.ui.graphics.vector.ImageVecto
 private fun AddPlaylistCard(modifier: Modifier = Modifier, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
-        modifier = modifier.fillMaxWidth(0.6f),
+        modifier = modifier.widthIn(max = 560.dp).fillMaxWidth(),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
         // Like the drop-downs: a thin frame, a white one when focused.

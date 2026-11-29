@@ -94,7 +94,8 @@ fun HistoryScreen(sync: SyncClient, api: Api) {
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 12.dp, bottom = 14.dp)) {
             Text(tr("History"), fontSize = 24.sp, fontWeight = FontWeight.Bold)
-            Text("   " + tr("What you have watched together"), fontSize = 16.sp, color = Palette.Faint)
+            val standalone = androidx.compose.ui.platform.LocalContext.current.let { remember { app.couchmate.Prefs(it).standalone } }
+            Text("   " + if (standalone) tr("What you have watched on this TV") else tr("What you have watched together"), fontSize = 16.sp, color = Palette.Faint)
             Spacer(Modifier.weight(1f))
             if (!entries.isNullOrEmpty()) {
                 Pill(tr("Clear history"), selected = false, onClick = {
