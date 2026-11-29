@@ -121,7 +121,7 @@ fun BrowseScreen(sync: SyncClient, api: Api, prefs: app.couchmate.Prefs, overVid
                     entry?.core == "history" -> HistoryScreen(sync, api)
                     menu == null && menuError != null -> Message(tr("Error: {message}", "message" to menuError), error = true)
                     menu == null -> SkeletonPage()
-                    menu?.none { it.plugin != null } == true -> Message(tr("Nothing to watch yet. Switch on a plugin in the admin panel on the server."))
+                    menu?.none { it.plugin != null } == true -> Message(if (app.couchmate.standalone.Standalone.active) tr("Add your IPTV provider in the settings.") else tr("Nothing to watch yet. Switch on a plugin in the admin panel on the server."))
                 }
             }
         }

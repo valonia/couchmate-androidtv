@@ -25,6 +25,9 @@ object Standalone {
     private val sources = LinkedHashMap<String, Source>()
     private var lastUpdateCheck = 0L
 
+    /** True while the app runs on its own (standalone mode) – texts about a room or a server do not apply then. */
+    val active: Boolean get() = server != null
+
     /** The playlists turned on, in their order. */
     fun sources(): List<Source> = synchronized(this) { sources.values.toList() }
 

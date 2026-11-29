@@ -183,10 +183,11 @@ fun SideNav(
 
         if (media != null) {
             NavItem(Icons.Filled.PlayArrow, media.title, expanded, selected = false, onClick = onOpenPlayer, sublabel = tr("Now playing"), accent = true)
-            NavItem(AppIcons.Stop, tr("Stop for everyone"), expanded, selected = false, onClick = onStop)
+            NavItem(AppIcons.Stop, if (app.couchmate.standalone.Standalone.active) tr("Stop") else tr("Stop for everyone"), expanded, selected = false, onClick = onStop)
             Spacer(Modifier.height(6.dp))
         }
-        Members(connected, members, error, expanded, onMembers)
+        val alone = app.couchmate.standalone.Standalone.active
+        Members(connected, if (alone) members.take(1) else members, error, expanded, if (alone) ({}) else onMembers)
         Box(Modifier.fillMaxWidth().padding(start = 10.dp, top = 8.dp)) { Clock(fontSize = if (expanded) 22 else 16) }
     }
 }

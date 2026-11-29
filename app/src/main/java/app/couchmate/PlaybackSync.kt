@@ -199,7 +199,7 @@ class PlaybackSync(private val player: ExoPlayer, private val sync: SyncClient) 
                 return
             }
             if (st.waiting) {
-                status = tr("Waiting for everyone to be ready…")
+                status = if (app.couchmate.standalone.Standalone.active) tr("Loading…") else tr("Waiting for everyone to be ready…")
                 if (readyVersion != st.version && player.playbackState == Player.STATE_READY && now - lastSeekAt > 300) {
                     sync.ready(st.version, durationSec())
                     readyVersion = st.version
@@ -268,7 +268,7 @@ class PlaybackSync(private val player: ExoPlayer, private val sync: SyncClient) 
                 lastSeekAt = now
                 cooldownUntil = now + 2500
                 leadCheck = true
-                status = tr("Syncing…")
+                status = if (app.couchmate.standalone.Standalone.active) tr("Buffering…") else tr("Syncing…")
             }
             fixed && d > 0.12 && now - lastHoldAt > 1500 -> {
                 holdUntil = now + (d * 1000).toLong()
