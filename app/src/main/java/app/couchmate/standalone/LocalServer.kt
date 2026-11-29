@@ -106,7 +106,7 @@ class LocalServer(port: Int, private val pin: String, private val sources: () ->
         if (query.trim().length < 2) return JSONArray()
         val out = JSONArray()
         for (src in sources()) {
-            val r = runCatching { src.runtime.call("search", JSONArray().put(query)) as? JSONObject }.getOrNull() ?: continue
+            val r = nativeSearch(src.runtime, query) ?: runCatching { src.runtime.call("search", JSONArray().put(query)) as? JSONObject }.getOrNull() ?: continue
             val sections = JSONArray()
             val list = r.optJSONArray("sections") ?: JSONArray()
             for (i in 0 until list.length()) {
@@ -117,6 +117,20 @@ class LocalServer(port: Int, private val pin: String, private val sources: () ->
             if (sections.length() > 0) out.put(JSONObject().put("plugin", src.playlist.id).put("name", src.playlist.name).put("sections", sections))
         }
         return out
+    }
+
+    /**
+     * The app's own search over the kept lists (fast, and the plugin stays free for the menus meanwhile) – null when
+     * the plugin has none to offer (M3U, an older plugin): then the plugin searches itself.
+     */
+    private fun nativeSearch(rt: PluginRuntime, query: String): JSONObject? {
+        val sources = rt.searchSources().takeIf { it.isNotEmpty() } ?: return null
+        val sections = JSONArray()
+        for (s in sources) {
+            val items = SearchIndex.search(s, rt.keptFile(s.url), query) ?: continue
+            sections.put(JSONObject().put("id", s.id).put("title", s.spec.opt("title") ?: s.id).put("style", s.spec.optString("style", "poster")).put("items", items))
+        }
+        return JSONObject().put("sections", sections)
     }
 
     private fun withPlugin(a: JSONArray, plugin: String): JSONArray {

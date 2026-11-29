@@ -1,5 +1,5 @@
-// Couchmate IPTV 1.2.0 – standalone plugin, built by build.py from views.mjs and core.js.
-var PLUGIN_VERSION = "1.2.0";
+// Couchmate IPTV 1.3.0 – standalone plugin, built by build.py from views.mjs and core.js.
+var PLUGIN_VERSION = "1.3.0";
 
 // ---- views.mjs
 // The IPTV plugin's views, built from Couchmate's building blocks (see PLUGINS.md → Views).
@@ -811,6 +811,24 @@ var plugin = {
    * The big lists to fetch in advance (the whole catalogue): the app fetches them beside the plugin while it waits,
    * so the first search finds them at once and nothing else waits for them.
    */
+  /**
+   * For the app's own search (fast, beside the plugin): which kept lists to search and how an entry becomes an
+   * item. "{field}" is filled from the entry; defaults stand in for missing or odd values. M3U is searched here.
+   */
+  searchSources() {
+    if (!configured || M3U) return [];
+    const url = (action) => `${XT.url}/player_api.php?${qs(Object.assign({ username: XT.user, password: XT.pass }, { action }))}`;
+    return [
+      { id: 'live', title: t('Live TV'), style: 'channels', url: url(KINDS.live.items), fields: ['stream_id', 'name', 'stream_icon', 'num'],
+        item: { id: 'live:{stream_id}', kind: 'channel', live: true, title: '{name}', image: '{stream_icon}', number: '{num}' } },
+      { id: 'movies', title: t('Movies'), style: 'poster', url: url(KINDS.movies.items), cleanTitle: true,
+        fields: ['stream_id', 'name', 'stream_icon', 'container_extension'], defaults: { container_extension: 'mp4' },
+        item: { id: 'movie:{stream_id}:{container_extension}', kind: 'movie', action: 'open', view: 'film', title: '{name}', image: '{stream_icon}' } },
+      { id: 'series', title: t('Series'), style: 'poster', url: url(KINDS.series.items), cleanTitle: true, fields: ['series_id', 'name', 'cover'],
+        item: { id: 'series:{series_id}', kind: 'series', action: 'open', view: 'show', title: '{name}', image: '{cover}' } },
+    ];
+  },
+
   warmUrls() {
     if (!configured) return [];
     if (M3U) return [str(S.m3uUrl).trim()];

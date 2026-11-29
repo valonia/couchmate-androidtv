@@ -109,6 +109,20 @@ class PluginRuntime(
         problems
     }
 
+    /** The kept file of a list – fetched first when it is not kept yet. Null when that failed. */
+    fun keptFile(url: String): File? {
+        val f = cacheFile(url)
+        if (!f.exists()) load(listOf(url), force = false)
+        return f.takeIf { it.exists() }
+    }
+
+    /** The plugin's searchSources() for the app's own search (asked once per start; empty: search in the plugin). */
+    @Volatile private var searchSpecs: List<SearchIndex.Source>? = null
+    fun searchSources(): List<SearchIndex.Source> = searchSpecs ?: runCatching {
+        (if (has("searchSources")) call("searchSources") as? JSONArray else null)
+            ?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let(SearchIndex::Source) } } ?: emptyList()
+    }.getOrDefault(emptyList()).also { searchSpecs = it }
+
     private val host = object : JsHost {
         override fun fetch(url: String, options: String): String =
             if (options.contains("\"cache\":true")) cached(url) else download(url)
@@ -144,6 +158,7 @@ class PluginRuntime(
             q.evaluate(src, "iptv.js")
             js = q
             version = versionOf(src)
+            searchSpecs = null
         }.get(30, TimeUnit.SECONDS)
     }
 

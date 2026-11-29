@@ -61,6 +61,8 @@ object Standalone {
         // (at most every 6 hours).
         thread(name = "couchmate-warm") {
             fresh.forEach { rt -> runCatching { rt.load(warmUrls(rt), force = false) } }
+            // The search index too, so that the first search is quick as well.
+            fresh.forEach { rt -> runCatching { rt.searchSources().forEach { s -> SearchIndex.prepare(s, rt.keptFile(s.url)) } } }
             if (System.currentTimeMillis() - lastUpdateCheck > 6 * 3600 * 1000) {
                 lastUpdateCheck = System.currentTimeMillis()
                 val any = sources().firstOrNull()?.runtime
