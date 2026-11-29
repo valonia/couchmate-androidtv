@@ -1,5 +1,5 @@
-// Couchmate IPTV 1.0.0 – standalone plugin, built by build.py from views.mjs and core.js.
-var PLUGIN_VERSION = "1.0.0";
+// Couchmate IPTV 1.1.0 – standalone plugin, built by build.py from views.mjs and core.js.
+var PLUGIN_VERSION = "1.1.0";
 
 // ---- views.mjs
 // The IPTV plugin's views, built from Couchmate's building blocks (see PLUGINS.md → Views).
@@ -493,7 +493,8 @@ function recordingView(t, item) {
 //
 // It runs in the app's small JavaScript engine (QuickJS): no Node, no imports, everything synchronous. The app
 // gives it `host`:
-//   host.fetch(url, optionsJson) → the answer's text (throws on an error status)
+//   host.fetch(url, optionsJson) → the answer's text (throws on an error status). { "cache": true }: the app keeps
+//     the answer on the TV and gives it straight away next time (fetching a fresh one in the background)
 //   host.fetchMany(urlsJson) → JSON array of texts (null where it failed) – fetched side by side
 //   host.settings() → JSON of the source chosen in the app's settings
 //   host.watched(idsJson) → JSON { id: { position, duration, finished, at } } from the app's history
@@ -549,11 +550,13 @@ const KINDS = {
   series: { cats: 'get_series_categories', items: 'get_series' },
 };
 const cache = {};
+// What the app may keep on the TV (the catalogue changes slowly) – not the guide.
+const KEEP = /^(get_(live|vod)_(categories|streams)|get_series(_categories|_info)?|get_vod_info)$/;
 function xtream(params, ttlMs = 5 * 60 * 1000) {
   const q = qs(Object.assign({ username: XT.user, password: XT.pass }, params));
   const hit = cache[q];
   if (hit && Date.now() - hit.t < ttlMs) return hit.data;
-  const data = JSON.parse(host.fetch(`${XT.url}/player_api.php?${q}`, '{}'));
+  const data = JSON.parse(host.fetch(`${XT.url}/player_api.php?${q}`, KEEP.test(params.action) ? '{"cache":true}' : '{}'));
   cache[q] = { t: Date.now(), data };
   return data;
 }
@@ -592,7 +595,7 @@ const toItem = {
 let m3u = null; // { channels: [{ id, title, image, group, url, tvgId }], groups: [{ id, title }] }
 function playlist() {
   if (m3u && Date.now() - m3u.t < 6 * 3600 * 1000) return m3u;
-  const text = host.fetch(str(S.m3uUrl).trim(), '{}');
+  const text = host.fetch(str(S.m3uUrl).trim(), '{"cache":true}');
   const channels = [];
   const groups = [];
   const seen = {};
