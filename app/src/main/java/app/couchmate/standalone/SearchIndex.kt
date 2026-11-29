@@ -11,9 +11,9 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
 
 /**
- * The app's own search over a plugin's kept lists (see the plugin's searchSources()): the big catalogues are read
- * once, streaming, into a small index of names and the few fields an item needs – nothing of it goes through the
- * plugin's JavaScript engine, which is slow with lists of a hundred thousand films and can do one thing at a time.
+ * The catalogue of a kept list (live TV, films, series), read once, streaming, into a small index of names and the
+ * few fields an item needs: for searching, for finding one entry by its id and for a group's channels. A list of a
+ * hundred thousand films takes a few seconds to read and a fraction of a second to search.
  */
 object SearchIndex {
     /** One searchable list, as the plugin describes it. */
@@ -24,7 +24,10 @@ object SearchIndex {
         val nameAt = fields.indexOf("name").coerceAtLeast(0)
     }
 
-    private class Index(val modified: Long, val keys: Array<String>, val values: Array<Array<String?>>)
+    private class Index(val modified: Long, val keys: Array<String>, val values: Array<Array<String?>>) {
+        /** Row by the first field (the provider's id). */
+        val byId = HashMap<String, Int>(values.size * 2).apply { this@Index.values.forEachIndexed { i, row -> row[0]?.let { put(it, i) } } }
+    }
 
     private val indexes = ConcurrentHashMap<String, Index>()
     private val building = ConcurrentHashMap.newKeySet<String>()
@@ -49,6 +52,28 @@ object SearchIndex {
             out.put(item)
             if (out.length() >= limit) break
         }
+        return out
+    }
+
+    /** One entry as an item, by the provider's id (the first field). */
+    fun item(src: Source, file: File?, rawId: String): JSONObject? {
+        val index = indexFor(src, file) ?: return null
+        return index.byId[rawId]?.let { itemOf(src, index.values[it]) }
+    }
+
+    /** One field of an entry, by the provider's id. */
+    fun field(src: Source, file: File?, rawId: String, field: String): String? {
+        val index = indexFor(src, file) ?: return null
+        val at = src.fields.indexOf(field).takeIf { it >= 0 } ?: return null
+        return index.byId[rawId]?.let { index.values[it][at] }
+    }
+
+    /** Every entry whose [field] is [value], as items in the list's order (e.g. the channels of one group). */
+    fun itemsWhere(src: Source, file: File?, field: String, value: String): JSONArray {
+        val out = JSONArray()
+        val index = indexFor(src, file) ?: return out
+        val at = src.fields.indexOf(field).takeIf { it >= 0 } ?: return out
+        for (row in index.values) if (row[at] == value) itemOf(src, row)?.let { out.put(it) }
         return out
     }
 
@@ -152,7 +177,7 @@ object SearchIndex {
 
     private fun cleanTitle(name: String): String = name.replace(BRACKETS, "").replace(SPACES, " ").trim().ifEmpty { name }
 
-    private fun rank(key: String, words: List<String>, phrase: String): Int {
+    fun rank(key: String, words: List<String>, phrase: String): Int {
         for (w in words) if (!key.contains(w)) return -1
         if (key == phrase) return 0
         if (key.startsWith(phrase)) return 1

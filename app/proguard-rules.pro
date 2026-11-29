@@ -3,7 +3,5 @@
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
 
-# Standalone mode: QuickJS calls the host object through reflection on its interface.
--keep interface app.couchmate.standalone.JsHost { *; }
--keep class app.cash.quickjs.** { *; }
+# Standalone mode: the small local server (NanoHTTPD).
 -keep class fi.iki.elonen.** { *; }

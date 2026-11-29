@@ -13,14 +13,14 @@ import kotlin.concurrent.timer
 
 /**
  * A tiny Couchmate server inside the app, for standalone mode: the same HTTP API and room (WebSocket) as the real
- * server, so the rest of the app works unchanged – it simply connects to 127.0.0.1. Plays from one plugin (the
- * standalone IPTV plugin in [PluginRuntime]); keeps the favourites and history in the app's own files.
+ * server, so the rest of the app works unchanged – it simply connects to 127.0.0.1. Plays IPTV built into the
+ * app ([Iptv], one per playlist); keeps the favourites and history in the app's own files.
  */
 class LocalServer(port: Int, private val pin: String, private val sources: () -> List<Standalone.Source>, dir: File) : NanoWSD("127.0.0.1", port) {
     private val store = LocalStore(dir)
-    /** The plugin running a playlist (its id is the plugin id the app sees). */
-    private fun runtime(id: String): PluginRuntime =
-        sources().firstOrNull { it.playlist.id == id }?.runtime ?: throw Exception(app.couchmate.I18n.lookup("This playlist is turned off"))
+    /** The IPTV of a playlist (its id is the plugin id the app sees). */
+    private fun runtime(id: String): Iptv =
+        sources().firstOrNull { it.playlist.id == id }?.iptv ?: throw Exception(app.couchmate.I18n.lookup("This playlist is turned off"))
     private fun defaultPlugin(): String = sources().firstOrNull()?.playlist?.id ?: "iptv"
     private val room = LocalRoom(store, ::runtime, ::defaultPlugin)
 
@@ -56,7 +56,7 @@ class LocalServer(port: Int, private val pin: String, private val sources: () ->
             p == "/api/auth" -> json(JSONObject().put("ok", true).put("name", "Couchmate"))
             p == "/api/menu" -> json(menu())
             p.startsWith("/api/view/").also { m = Regex("^/api/view/([a-z0-9_-]+)/([A-Za-z0-9_-]+)$").find(p) } && m != null ->
-                json(localize(runtime(m!!.groupValues[1]).call("view", JSONArray().put(m!!.groupValues[2]).put(JSONObject(params)))) ?: JSONObject())
+                json(localize(runtime(m!!.groupValues[1]).view(m!!.groupValues[2], params)) ?: JSONObject())
             p.startsWith("/api/data/").also { m = Regex("^/api/data/([a-z0-9_-]+)/([A-Za-z0-9_-]+)$").find(p) } && m != null ->
                 // Lists (a group can hold thousands of films) carry no texts to translate – not copied again.
                 data(m!!.groupValues[1], m!!.groupValues[2], params).let { d -> json(if (m!!.groupValues[2] in LISTS) d else localize(d) ?: JSONObject.NULL) }
@@ -80,7 +80,7 @@ class LocalServer(port: Int, private val pin: String, private val sources: () ->
         // Each playlist has rows of its own – named after it when there is more than one.
         val all = sources()
         for (src in all) {
-            val entries = runCatching { src.runtime.call("menu") as? JSONArray }.getOrNull() ?: JSONArray()
+            val entries = runCatching { src.iptv.menu() }.getOrNull() ?: JSONArray()
             for (i in 0 until entries.length()) {
                 val e = entries.optJSONObject(i) ?: continue
                 val title = text(e.opt("title")).let { if (all.size > 1) "${src.playlist.name} · $it" else it }
@@ -92,7 +92,7 @@ class LocalServer(port: Int, private val pin: String, private val sources: () ->
 
     /** The same shapes the real server gives for the names the apps know. */
     private fun data(plugin: String, name: String, params: Map<String, String>): Any {
-        val d = runtime(plugin).call("data", JSONArray().put(name).put(JSONObject(params)))
+        val d = runtime(plugin).data(name, params)
         return when (name) {
             "group" -> JSONObject().put("message", JSONObject.NULL).put("items", withPlugin((d as? JSONObject)?.optJSONArray("items") ?: d as? JSONArray ?: JSONArray(), plugin))
             "channels" -> withPlugin(d as? JSONArray ?: JSONArray(), plugin)
@@ -106,7 +106,7 @@ class LocalServer(port: Int, private val pin: String, private val sources: () ->
         if (query.trim().length < 2) return JSONArray()
         val out = JSONArray()
         for (src in sources()) {
-            val r = nativeSearch(src.runtime, query) ?: runCatching { src.runtime.call("search", JSONArray().put(query)) as? JSONObject }.getOrNull() ?: continue
+            val r = runCatching { src.iptv.search(query) }.getOrNull() ?: continue
             val sections = JSONArray()
             val list = r.optJSONArray("sections") ?: JSONArray()
             for (i in 0 until list.length()) {
@@ -117,20 +117,6 @@ class LocalServer(port: Int, private val pin: String, private val sources: () ->
             if (sections.length() > 0) out.put(JSONObject().put("plugin", src.playlist.id).put("name", src.playlist.name).put("sections", sections))
         }
         return out
-    }
-
-    /**
-     * The app's own search over the kept lists (fast, and the plugin stays free for the menus meanwhile) – null when
-     * the plugin has none to offer (M3U, an older plugin): then the plugin searches itself.
-     */
-    private fun nativeSearch(rt: PluginRuntime, query: String): JSONObject? {
-        val sources = rt.searchSources().takeIf { it.isNotEmpty() } ?: return null
-        val sections = JSONArray()
-        for (s in sources) {
-            val items = SearchIndex.search(s, rt.keptFile(s.url), query) ?: continue
-            sections.put(JSONObject().put("id", s.id).put("title", s.spec.opt("title") ?: s.id).put("style", s.spec.optString("style", "poster")).put("items", items))
-        }
-        return JSONObject().put("sections", sections)
     }
 
     private fun withPlugin(a: JSONArray, plugin: String): JSONArray {
@@ -189,8 +175,8 @@ class LocalStore(private val dir: File) {
 // ---------------------------------------------------------------------- the room
 
 /** One room for the TVs connected to this app (usually just this one): what plays, paused or not, and where. */
-class LocalRoom(private val store: LocalStore, private val runtimeOf: (String) -> PluginRuntime, private val defaultPlugin: () -> String) {
-    private class Client(val ws: NanoWSD.WebSocket) { var name: String? = null; var watching = false; var readyVersion = -1 }
+class LocalRoom(private val store: LocalStore, private val runtimeOf: (String) -> Iptv, private val defaultPlugin: () -> String) {
+    private class Client(val ws: NanoWSD.WebSocket) { var name: String? = null; var watching = false; var readyVersion = -1; var nextReady: String? = null }
 
     private val clients = CopyOnWriteArrayList<Client>()
     val state = JSONObject()
@@ -199,6 +185,7 @@ class LocalRoom(private val store: LocalStore, private val runtimeOf: (String) -
         .put("upNext", JSONObject.NULL).put("preparedNext", JSONObject.NULL).put("reminder", JSONObject.NULL)
     private var waitTimer: Timer? = null
     private val progressTimer = timer("couchmate-room", daemon = true, initialDelay = 15000, period = 15000) { synchronized(this@LocalRoom) { noteProgress() } }
+    private val endTimer = timer("couchmate-next", daemon = true, initialDelay = 1000, period = 1000) { runCatching { checkEnded() } }
 
     private fun now() = System.currentTimeMillis()
     private fun media(): JSONObject? = state.optJSONObject("media")
@@ -210,7 +197,7 @@ class LocalRoom(private val store: LocalStore, private val runtimeOf: (String) -
 
     fun attach(ws: NanoWSD.WebSocket) { clients.add(Client(ws)) }
     fun detach(ws: NanoWSD.WebSocket) { clients.removeAll { it.ws === ws } }
-    fun close() { progressTimer.cancel(); waitTimer?.cancel() }
+    fun close() { progressTimer.cancel(); endTimer.cancel(); waitTimer?.cancel(); upNextTimer?.cancel() }
 
     private fun send(c: Client, msg: JSONObject) { runCatching { synchronized(c.ws) { c.ws.send(msg.toString()) } } }
     private fun broadcast(msg: JSONObject) { val t = msg.toString(); clients.forEach { c -> runCatching { synchronized(c.ws) { c.ws.send(t) } } } }
@@ -290,6 +277,7 @@ class LocalRoom(private val store: LocalStore, private val runtimeOf: (String) -
         waitTimer?.cancel(); waitTimer = null
         noteProgress()
         fn()
+        if (action == "load" || action == "stop") { clearUpNext(); prepared = null; dismissed = null }
         if (action == "load") media()?.let { touchHistory(it, by, state.optDouble("position", 0.0)) }
         state.put("version", state.optInt("version") + 1).put("changedBy", by ?: JSONObject.NULL).put("action", action)
         broadcastState()
@@ -325,11 +313,12 @@ class LocalRoom(private val store: LocalStore, private val runtimeOf: (String) -
         }
         return JSONObject().put("keys", keys).put("settings", settings).put("channels", channels).put("guide", guide).put("queue", false)
             .put("overlay", r.optJSONObject("overlay")?.let { localize(it) } ?: JSONObject.NULL)
-            .put("upNextBefore", 0)
+            .put("upNextBefore", r.optInt("upNextBefore", 0))
     }
 
-    private fun load(c: Client, pluginId: String, id: String, position: Double, meta: JSONObject) {
-        val r = runtimeOf(pluginId).call("resolve", JSONArray().put(id)) as? JSONObject ?: throw Exception("Nothing to play")
+    /** What the apps play for an item: its stream and how the player behaves. */
+    private fun buildMedia(pluginId: String, id: String, meta: JSONObject): JSONObject {
+        val r = runtimeOf(pluginId).resolve(id)
         val url = r.optString("url")
         if (!Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(url)) throw Exception("The plugin gave no stream")
         val live = if (r.has("live")) r.optBoolean("live") else meta.optBoolean("live")
@@ -341,14 +330,111 @@ class LocalRoom(private val store: LocalStore, private val runtimeOf: (String) -
             .put("live", live).put("url", url).put("type", r.optString("type").ifEmpty { if (url.contains(".m3u8")) "hls" else "file" })
             .put("audio", false).put("captions", false).put("chat", false)
             .put("player", playerSpec(r.optJSONObject("player")))
+        return media
+    }
+
+    private fun load(by: String?, pluginId: String, id: String, position: Double, meta: JSONObject, ready: JSONObject? = null, seamless: Boolean = false) {
+        val media = ready ?: buildMedia(pluginId, id, meta)
+        val live = media.optBoolean("live")
         synchronized(this) {
             for (o in clients) if (o.name != null) o.watching = true
-            mutate(c.name, "load") {
+            mutate(by, "load") {
                 state.put("preparedNext", JSONObject.NULL).put("media", media).put("refTime", now())
-                if (live) state.put("position", 0.0).put("paused", false).put("waiting", false)
+                // Buffered already (the next episode): it follows straight on, nobody waits.
+                if (live || seamless) state.put("position", 0.0).put("paused", false).put("waiting", false)
                 else state.put("position", maxOf(0.0, position)).put("paused", true).put("waiting", true)
             }
             broadcastMembers()
+        }
+    }
+
+    // ---- the next episode (like the server: prepared before the end, the card shown upNextBefore seconds before
+    // it, and it follows straight on when this one ends)
+
+    private var upNextTimer: Timer? = null
+    /** The item that plays now, what comes after it and its stream. */
+    private var prepared: Triple<JSONObject, JSONObject?, JSONObject?>? = null
+    private var preparing = false
+    /** "Next" cancelled for what plays now: it plays to the end and stops. */
+    private var dismissed: JSONObject? = null
+
+    private fun durationOf(m: JSONObject): Double {
+        val i = store.find(store.history, "${m.optString("plugin")}:${m.optString("id")}")
+        return if (i < 0) 0.0 else store.history.getJSONObject(i).optDouble("duration", 0.0)
+    }
+
+    private fun clearUpNext() {
+        upNextTimer?.cancel(); upNextTimer = null
+        state.put("upNext", JSONObject.NULL)
+    }
+
+    private fun playUpNext(by: String?) {
+        val up = state.optJSONObject("upNext") ?: return
+        val item = up.optJSONObject("item") ?: return
+        clearUpNext()
+        val media = up.optJSONObject("media")
+        val watching = clients.filter { it.name != null && it.watching }
+        val seamless = media != null && watching.all { it.nextReady == item.optString("id") }
+        Thread {
+            runCatching { load(by, item.optString("plugin"), item.optString("id"), 0.0, item, if (seamless) media else null, seamless) }
+        }.start()
+    }
+
+    private fun checkEnded() {
+        val cur: JSONObject
+        val left: Double
+        val before: Int
+        synchronized(this) {
+            cur = media() ?: return
+            if (cur.optBoolean("live") || state.optBoolean("paused") || state.optBoolean("waiting") || state.optJSONObject("upNext") != null) return
+            val dur = durationOf(cur)
+            if (dur <= 0) return
+            before = cur.optJSONObject("player")?.optInt("upNextBefore", 0) ?: 0
+            left = dur - position()
+            if (left > (if (before > 0) before + PREPARE_AHEAD_S else 1.0)) return
+            if (dismissed === cur) {
+                if (left <= 1) mutate(null, "ended") { state.put("position", dur).put("paused", true) }
+                return
+            }
+        }
+        var p = prepared?.takeIf { it.first === cur }
+        if (p == null) {
+            if (preparing) return
+            preparing = true
+            // Asking for the next one and its stream takes a moment – not while holding the room.
+            Thread {
+                try {
+                    val pluginId = cur.optString("plugin")
+                    val next = runCatching { runtimeOf(pluginId).next(cur.optString("id")) }.getOrNull()?.put("plugin", pluginId)
+                    val nextMedia = if (next != null && before > 0) runCatching { buildMedia(pluginId, next.optString("id"), next) }.getOrNull() else null
+                    synchronized(this) {
+                        if (media() === cur) {
+                            prepared = Triple(cur, next, nextMedia)
+                            // The apps buffer it from now on; the card comes later.
+                            if (next != null && nextMedia != null && dismissed !== cur) {
+                                state.put("preparedNext", JSONObject().put("item", next).put("media", nextMedia))
+                                broadcastState()
+                            }
+                        }
+                    }
+                } finally { preparing = false }
+            }.start()
+            return
+        }
+        synchronized(this) {
+            if (media() !== cur || state.optBoolean("paused") || state.optBoolean("waiting") || state.optJSONObject("upNext") != null) return
+            val dur = durationOf(cur)
+            val leftNow = dur - position()
+            val next = p.second
+            if (next == null) {
+                if (leftNow <= 1) mutate(null, "ended") { state.put("position", dur).put("paused", true) }
+                return
+            }
+            val wait = if (before > 0) { if (leftNow > before) return; maxOf(0L, (leftNow * 1000).toLong()) } else 10_000L
+            state.put("upNext", JSONObject().put("item", next).put("startsAt", now() + wait).put("early", before > 0).put("media", p.third ?: JSONObject.NULL))
+                .put("version", state.optInt("version") + 1).put("action", "upnext")
+            broadcastState()
+            upNextTimer = timer(initialDelay = wait, period = 60_000L) { cancel(); synchronized(this@LocalRoom) { playUpNext(null) } }
         }
     }
 
@@ -377,7 +463,7 @@ class LocalRoom(private val store: LocalStore, private val runtimeOf: (String) -
                 val plugin = msg.optString("plugin").ifEmpty { defaultPlugin() }
                 // Asking the plugin takes a moment – not while holding the room.
                 Thread {
-                    runCatching { load(c, plugin, id, pos, meta) }.onFailure { e -> send(c, JSONObject().put("type", "error").put("text", e.message ?: "Error")) }
+                    runCatching { load(c.name, plugin, id, pos, meta) }.onFailure { e -> send(c, JSONObject().put("type", "error").put("text", e.message ?: "Error")) }
                 }.start()
             }
             "toggle" -> if (media() != null) { if (state.optBoolean("paused") && !state.optBoolean("waiting")) play(c.name) else pause(c.name) }
@@ -385,6 +471,19 @@ class LocalRoom(private val store: LocalStore, private val runtimeOf: (String) -
             "pause" -> pause(c.name)
             "seek" -> seek(c.name, msg.optDouble("position", 0.0))
             "stop" -> if (media() != null) mutate(c.name, "stop") { state.put("media", JSONObject.NULL).put("paused", true).put("waiting", false).put("position", 0.0) }
+            "next_ready" -> c.nextReady = msg.optString("id").takeIf { id ->
+                id == state.optJSONObject("upNext")?.optJSONObject("item")?.optString("id") || id == state.optJSONObject("preparedNext")?.optJSONObject("item")?.optString("id")
+            }
+            "next_now" -> if (state.optJSONObject("upNext") != null) playUpNext(c.name)
+            "next_cancel" -> state.optJSONObject("upNext")?.let { up ->
+                if (up.optBoolean("early")) {
+                    // Shown before the end: this one plays to the end and then stops.
+                    clearUpNext()
+                    dismissed = media()
+                    state.put("preparedNext", JSONObject.NULL).put("version", state.optInt("version") + 1).put("action", "upnext_cancel")
+                    broadcastState()
+                } else mutate(c.name, "pause") { clearUpNext(); state.put("position", position()).put("paused", true).put("waiting", false) }
+            }
             "fav_add" -> msg.optJSONObject("item")?.let { addFavorite(c, it) }
             "fav_remove" -> { val i = store.find(store.favorites, msg.optString("key")); if (i >= 0) { store.favorites.remove(i); store.saveFavorites(); broadcast(favoritesMsg()) } }
             "history_remove" -> { val i = store.find(store.history, msg.optString("key")); if (i >= 0) { store.history.remove(i); store.saveHistory() }; broadcast(JSONObject().put("type", "history_changed")) }
@@ -423,4 +522,6 @@ class LocalRoom(private val store: LocalStore, private val runtimeOf: (String) -
         store.saveFavorites()
         broadcast(favoritesMsg())
     }
+
+    companion object { private const val PREPARE_AHEAD_S = 30.0 }
 }

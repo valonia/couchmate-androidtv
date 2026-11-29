@@ -57,7 +57,6 @@ dependencies {
 
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     // Standalone mode: plugins run in a small JavaScript engine, and a tiny Couchmate server runs inside the app.
-    implementation("app.cash.quickjs:quickjs-android:0.9.2")
     implementation("org.nanohttpd:nanohttpd-websocket:2.3.1")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
