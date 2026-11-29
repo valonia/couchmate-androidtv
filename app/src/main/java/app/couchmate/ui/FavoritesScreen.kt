@@ -93,6 +93,28 @@ fun FavoritesScreen(sync: SyncClient, api: Api) {
     }
 
     val g = guideFor
+    // Holding OK on a programme in the guide: the plugin's "record" view (books or cancels, then OK closes it).
+    var recordRef by remember(g?.key) { mutableStateOf<ViewRef?>(null) }
+    val rec = recordRef
+    if (g != null && rec != null) {
+        // Letting go of OK after "hold" (and the repeats while it is still held) would press the view's OK button
+        // straight away – those are ignored. A new press always counts (the release may come before the view opens).
+        var released by remember(rec.key) { mutableStateOf(false) }
+        Box(
+            Modifier.fillMaxSize().onPreviewKeyEvent { ev ->
+                val ok = ev.key == Key.DirectionCenter || ev.key == Key.Enter || ev.key == Key.NumPadEnter
+                val freshPress = ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.repeatCount == 0
+                when {
+                    released || !ok || freshPress -> { released = true; false }
+                    ev.type == KeyEventType.KeyUp -> { released = true; true }
+                    else -> true
+                }
+            },
+        ) {
+            key(rec.key) { ViewHost(sync, api, rec, onExit = { recordRef = null }) }
+        }
+        return
+    }
     if (g != null) {
         val first = remember { FocusRequester() }
         // Letting go of OK after "hold" counts as a press on the button that just got focus,
@@ -117,7 +139,10 @@ fun FavoritesScreen(sync: SyncClient, api: Api) {
                 Spacer(Modifier.width(8.dp))
                 Pill(tr("Remove from favorites"), selected = false, onClick = guarded { sync.favRemove(g.key); guideFor = null })
             }
-            ChannelGuide(g.toItem(), epg[g.key], now, api, sync, Modifier.fillMaxSize(), showHints = false)
+            ChannelGuide(
+                g.toItem(), epg[g.key], now, api, sync, Modifier.fillMaxSize(), showHints = false,
+                onRecord = { p -> recordRef = ViewRef(g.plugin, "record", mapOf("channel" to g.id, "start" to "${p.start}", "end" to "${p.end}")) },
+            )
         }
         return
     }

@@ -67,9 +67,10 @@ fun dayLabel(start: Long): String {
 /**
  * The right-hand panel next to a channel list: the channel's schedule (on now and coming up).
  * → on the remote moves into the schedule; OK on a coming programme = a reminder for the whole room.
+ * Holding OK on a programme the plugin can record calls [onRecord] (it opens the plugin's "record" view).
  */
 @Composable
-fun ChannelGuide(item: Item?, shortEpg: List<Program>?, now: Long, api: Api, sync: SyncClient, modifier: Modifier = Modifier, showHints: Boolean = true) {
+fun ChannelGuide(item: Item?, shortEpg: List<Program>?, now: Long, api: Api, sync: SyncClient, modifier: Modifier = Modifier, showHints: Boolean = true, onRecord: ((Program) -> Unit)? = null) {
     val reminders by sync.reminders.collectAsState()
     var guide by remember(item?.key) { mutableStateOf<List<Program>?>(null) }
     LaunchedEffect(item?.key) {
@@ -107,6 +108,9 @@ fun ChannelGuide(item: Item?, shortEpg: List<Program>?, now: Long, api: Api, syn
                     }
                 }
             }
+            if (onRecord != null && programs.any { it.recordable }) {
+                Text(tr("OK on a programme  –  reminder   ·   Hold OK  –  record"), fontSize = 13.sp, color = Palette.Faint, modifier = Modifier.padding(start = 6.dp, bottom = 6.dp))
+            }
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 items(entries) { e ->
                     when (e) {
@@ -114,7 +118,10 @@ fun ChannelGuide(item: Item?, shortEpg: List<Program>?, now: Long, api: Api, syn
                             e.uppercase(I18n.locale), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Palette.Faint, letterSpacing = 1.sp,
                             modifier = Modifier.padding(start = 6.dp, top = 10.dp, bottom = 4.dp),
                         )
-                        is Program -> GuideRow(e, now, reminders.firstOrNull { it.key == reminderKey(item.plugin, item.id, e.start) }) {
+                        is Program -> GuideRow(
+                            e, now, reminders.firstOrNull { it.key == reminderKey(item.plugin, item.id, e.start) },
+                            onLongClick = if (e.recordable && onRecord != null) ({ onRecord(e) }) else null,
+                        ) {
                             if (e.isNow(now)) sync.load(item) else sync.toggleReminder(item, e)
                         }
                     }
@@ -130,10 +137,11 @@ fun ChannelGuide(item: Item?, shortEpg: List<Program>?, now: Long, api: Api, syn
 }
 
 @Composable
-private fun GuideRow(p: Program, now: Long, reminder: Reminder?, onClick: () -> Unit) {
+private fun GuideRow(p: Program, now: Long, reminder: Reminder?, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     val live = p.isNow(now)
     FocusRow(
         onClick = onClick,
+        onLongClick = onLongClick,
         selected = live || reminder != null,
         height = 64.dp,
         modifier = if (reminder != null && !live) Modifier.background(Color(0x1FF5C451), RoundedCornerShape(8.dp)) else Modifier,
@@ -147,6 +155,13 @@ private fun GuideRow(p: Program, now: Long, reminder: Reminder?, onClick: () -> 
                 if (live) {
                     Text(
                         tr("ON NOW"), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White,
+                        modifier = Modifier.background(Palette.Live, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
+                if (p.recording) {
+                    Text(
+                        "● REC", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White,
                         modifier = Modifier.background(Palette.Live, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
                     )
                     Spacer(Modifier.width(8.dp))

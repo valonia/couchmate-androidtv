@@ -42,7 +42,8 @@ data class ItemRow(val id: String, val title: String?, val style: String, val it
 
 data class PluginResult(val plugin: String, val name: String, val sections: List<ItemRow>)
 
-data class Program(val title: String, val description: String?, val start: Long, val end: Long) {
+/** [recording]: the plugin records it. [recordable]: holding OK on it opens the plugin's "record" view. */
+data class Program(val title: String, val description: String?, val start: Long, val end: Long, val recording: Boolean = false, val recordable: Boolean = false) {
     fun isNow(nowSec: Long) = nowSec in start until end
     fun progress(nowSec: Long) = if (end > start) ((nowSec - start).toFloat() / (end - start)).coerceIn(0f, 1f) else 0f
 }
@@ -237,7 +238,7 @@ fun parseRows(a: JSONArray?, plugin: String? = null) = a.mapObjects { r ->
 }
 
 fun parsePrograms(a: JSONArray?) = a.mapObjects { p ->
-    Program(p.optString("title"), p.optStringOrNull("description"), p.optLong("start"), p.optLong("end"))
+    Program(p.optString("title"), p.optStringOrNull("description"), p.optLong("start"), p.optLong("end"), p.optBoolean("recording"), p.optBoolean("recordable"))
 }
 
 // ---------------------------------------------------------------- formatting
