@@ -413,7 +413,7 @@ private fun SettingsForm(
                     ActionButton(tr("Cancel"), primary = false, onClick = { editId = null; status = null; refocus++ })
                 }
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     playlists.forEach { p ->
                         PlaylistCard(
                             p,
@@ -472,25 +472,26 @@ private fun PlaylistCard(
     onRemove: () -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().background(Palette.PanelHi, RoundedCornerShape(16.dp))
-            .border(1.dp, Palette.Line, RoundedCornerShape(16.dp)).padding(horizontal = 18.dp, vertical = 14.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        // The same box as the fields and drop-downs above it.
+        Modifier.fillMaxWidth(0.6f).background(Palette.Bg, RoundedCornerShape(12.dp))
+            .border(1.dp, Palette.Line, RoundedCornerShape(12.dp)).padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // The kind as a small tile: blue when on, grey when off.
         androidx.compose.foundation.layout.Box(
-            Modifier.size(52.dp).background(if (p.enabled) Palette.AccentSoft else Palette.Line, RoundedCornerShape(12.dp)),
+            Modifier.size(36.dp).background(if (p.enabled) Palette.AccentSoft else Palette.Line, RoundedCornerShape(8.dp)),
             contentAlignment = Alignment.Center,
         ) {
-            Text(if (p.source == "m3u") "M3U" else "XC", fontSize = 15.sp, fontWeight = FontWeight.Bold,
+            Text(if (p.source == "m3u") "M3U" else "XC", fontSize = 11.sp, fontWeight = FontWeight.Bold,
                 color = if (p.enabled) Palette.Accent else Palette.Faint)
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(p.name, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = if (p.enabled) Palette.Text else Palette.Dim, maxLines = 1,
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(p.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = if (p.enabled) Palette.Text else Palette.Dim, maxLines = 1,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                androidx.compose.foundation.layout.Box(Modifier.size(8.dp).background(if (p.enabled) Color(0xFF3FB950) else Palette.Faint, RoundedCornerShape(50)))
-                Text((if (p.source == "m3u") "M3U" else "Xtream") + "  ·  " + (if (p.enabled) tr("On") else tr("Off")), fontSize = 13.sp, color = Palette.Faint)
+                androidx.compose.foundation.layout.Box(Modifier.size(7.dp).background(if (p.enabled) Color(0xFF3FB950) else Palette.Faint, RoundedCornerShape(50)))
+                Text((if (p.source == "m3u") "M3U" else "Xtream") + "  ·  " + (if (p.enabled) tr("On") else tr("Off")), fontSize = 12.sp, color = Palette.Faint)
             }
         }
         ToggleSwitch(p.enabled, onToggle)
@@ -505,7 +506,7 @@ private fun PlaylistCard(
                 colors = ClickableSurfaceDefaults.colors(containerColor = Palette.Live, contentColor = Color.White,
                     focusedContainerColor = Color(0xFFFF6B6F), focusedContentColor = Color.White),
             ) {
-                Text(tr("Remove? Press again"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp))
+                Text(tr("Remove? Press again"), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
             }
         } else RoundIconButton(androidx.compose.material.icons.Icons.Filled.Delete, tr("Remove"), onRemove)
     }
@@ -514,7 +515,7 @@ private fun PlaylistCard(
 /** An on/off switch for the remote: a track with a knob, white ring when focused. */
 @Composable
 private fun ToggleSwitch(on: Boolean, onClick: () -> Unit) {
-    val knob by androidx.compose.animation.core.animateDpAsState(if (on) 22.dp else 0.dp, label = "knob")
+    val knob by androidx.compose.animation.core.animateDpAsState(if (on) 18.dp else 0.dp, label = "knob")
     Surface(
         onClick = onClick,
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
@@ -524,8 +525,8 @@ private fun ToggleSwitch(on: Boolean, onClick: () -> Unit) {
             containerColor = if (on) Palette.Accent else Palette.Line, focusedContainerColor = if (on) Palette.Accent else Color(0x33FFFFFF),
         ),
     ) {
-        androidx.compose.foundation.layout.Box(Modifier.size(width = 52.dp, height = 30.dp).padding(4.dp)) {
-            androidx.compose.foundation.layout.Box(Modifier.padding(start = knob).size(22.dp).background(Color.White, RoundedCornerShape(50)))
+        androidx.compose.foundation.layout.Box(Modifier.size(width = 42.dp, height = 24.dp).padding(3.dp)) {
+            androidx.compose.foundation.layout.Box(Modifier.padding(start = knob).size(18.dp).background(Color.White, RoundedCornerShape(50)))
         }
     }
 }
@@ -540,8 +541,8 @@ private fun RoundIconButton(icon: androidx.compose.ui.graphics.vector.ImageVecto
         colors = ClickableSurfaceDefaults.colors(containerColor = Palette.Line, contentColor = Palette.Dim,
             focusedContainerColor = Color.White, focusedContentColor = Color.Black),
     ) {
-        androidx.compose.foundation.layout.Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-            androidx.tv.material3.Icon(icon, contentDescription = label, modifier = Modifier.size(22.dp))
+        androidx.compose.foundation.layout.Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
+            androidx.tv.material3.Icon(icon, contentDescription = label, modifier = Modifier.size(18.dp))
         }
     }
 }
@@ -551,15 +552,19 @@ private fun RoundIconButton(icon: androidx.compose.ui.graphics.vector.ImageVecto
 private fun AddPlaylistCard(modifier: Modifier = Modifier, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
-        modifier = modifier.fillMaxWidth(),
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(16.dp)),
+        modifier = modifier.fillMaxWidth(0.6f),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
-        border = ClickableSurfaceDefaults.border(border = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(1.dp, Color(0x33FFFFFF)), shape = RoundedCornerShape(16.dp))),
-        colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, contentColor = Palette.Dim,
-            focusedContainerColor = Color.White, focusedContentColor = Color.Black),
+        // Like the drop-downs: a thin frame, a white one when focused.
+        border = ClickableSurfaceDefaults.border(
+            border = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(1.dp, Palette.Line), shape = RoundedCornerShape(12.dp)),
+            focusedBorder = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(2.dp, Color.White), shape = RoundedCornerShape(12.dp)),
+        ),
+        colors = ClickableSurfaceDefaults.colors(containerColor = Palette.Bg, contentColor = Palette.Dim,
+            focusedContainerColor = Palette.PanelHi, focusedContentColor = Palette.Text),
     ) {
-        Row(Modifier.padding(horizontal = 18.dp, vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            androidx.tv.material3.Icon(androidx.compose.material.icons.Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(24.dp))
+        Row(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            androidx.tv.material3.Icon(androidx.compose.material.icons.Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(20.dp))
             Text(tr("Add playlist"), fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
         }
     }
