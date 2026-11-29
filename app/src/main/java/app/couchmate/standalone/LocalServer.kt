@@ -55,7 +55,8 @@ class LocalServer(port: Int, private val pin: String, private val plugin: Plugin
             p.startsWith("/api/view/").also { m = Regex("^/api/view/([a-z0-9_-]+)/([A-Za-z0-9_-]+)$").find(p) } && m != null ->
                 json(localize(plugin.call("view", JSONArray().put(m!!.groupValues[2]).put(JSONObject(params)))) ?: JSONObject())
             p.startsWith("/api/data/").also { m = Regex("^/api/data/([a-z0-9_-]+)/([A-Za-z0-9_-]+)$").find(p) } && m != null ->
-                json(localize(data(m!!.groupValues[2], params)) ?: JSONObject.NULL)
+                // Lists (a group can hold thousands of films) carry no texts to translate – not copied again.
+                data(m!!.groupValues[2], params).let { d -> json(if (m!!.groupValues[2] in LISTS) d else localize(d) ?: JSONObject.NULL) }
             p == "/api/search" -> json(localize(search(q["q"] ?: "")) ?: JSONArray())
             p == "/api/history" -> json(store.history)
             p == "/api/favorites" -> json(store.favorites)
@@ -125,6 +126,8 @@ class LocalServer(port: Int, private val pin: String, private val plugin: Plugin
 // ---------------------------------------------------------------------- texts
 
 /** { "$t": "…", vars } → the text in the TV's language (or English) with its values filled in. */
+private val LISTS = setOf("group", "channels", "guide")
+
 fun localize(v: Any?): Any? = when (v) {
     is JSONObject -> if (v.has("\$t") && v.opt("\$t") is String) text(v) else JSONObject().also { o -> v.keys().forEach { k -> o.put(k, localize(v.opt(k)) ?: JSONObject.NULL) } }
     is JSONArray -> JSONArray().also { a -> for (i in 0 until v.length()) a.put(localize(v.opt(i)) ?: JSONObject.NULL) }

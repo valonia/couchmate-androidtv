@@ -1,5 +1,5 @@
-// Couchmate IPTV 1.1.1 – standalone plugin, built by build.py from views.mjs and core.js.
-var PLUGIN_VERSION = "1.1.1";
+// Couchmate IPTV 1.1.2 – standalone plugin, built by build.py from views.mjs and core.js.
+var PLUGIN_VERSION = "1.1.2";
 
 // ---- views.mjs
 // The IPTV plugin's views, built from Couchmate's building blocks (see PLUGINS.md → Views).
@@ -631,9 +631,11 @@ function categories(kind) {
 
 function groupItems(kind, group) {
   if (M3U) return kind === 'live' ? playlist().channels.filter((c) => !group || group === 'all' || c.group === group).map(publicChannel) : [];
-  // Picked out of the whole list already loaded (and kept on the TV) – no trip to the provider per group.
-  const all = !group || group === 'all';
-  return catalog(kind).filter((e) => all || e.category === group).map((e) => e.item);
+  // The provider's own grouping (an item's category_id in the whole list is not always the group it is shown in).
+  // Each group is kept on the TV and in memory, so only the first visit waits.
+  const params = { action: KINDS[kind].items };
+  if (group && group !== 'all') params.category_id = group;
+  return asArray(xtream(params, 30 * 60 * 1000)).map(toItem[kind]);
 }
 const publicChannel = (c) => ({ id: c.id, kind: c.kind, live: true, title: c.title, image: c.image, number: c.number });
 

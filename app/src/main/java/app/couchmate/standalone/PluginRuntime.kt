@@ -51,6 +51,7 @@ class PluginRuntime(
         // A provider no longer used leaves files behind – gone after two weeks untouched.
         listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 14 * 24 * 3600_000L }?.forEach { it.delete() }
     }
+    private val prefetchLock = Any()
     private val refreshedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private fun cacheFile(url: String) = File(cacheDir, java.security.MessageDigest.getInstance("SHA-1")
         .digest(url.toByteArray()).joinToString("") { "%02x".format(it) })
@@ -61,18 +62,28 @@ class PluginRuntime(
         }
     } catch (e: Exception) { ERR + (e.message ?: e.javaClass.simpleName) }
 
-    /** Downloads into the kept file (written whole, then swapped in). Returns the text, or an ERR string. */
-    private fun downloadToCache(url: String): String {
-        val body = download(url)
-        if (!body.startsWith(ERR) && body.isNotEmpty()) runCatching {
-            val f = cacheFile(url)
-            val tmp = File(f.path + ".tmp")
-            tmp.writeText(body)
-            tmp.renameTo(f) || run { f.delete(); tmp.renameTo(f) }
-        }
+    /**
+     * Streams the answer straight into the kept file (written whole, then swapped in) – a catalogue can be tens of
+     * megabytes, so it is never held in memory here. Returns null when done, or an ERR string.
+     */
+    private fun saveToCache(url: String): String? {
         refreshedAt[url] = System.currentTimeMillis()
-        return body
+        val f = cacheFile(url)
+        val tmp = File(f.path + "." + Thread.currentThread().id + ".tmp")
+        return try {
+            http.newCall(Request.Builder().url(url).header("User-Agent", "Couchmate").build()).execute().use { r ->
+                if (!r.isSuccessful) return ERR + "HTTP ${r.code}"
+                val body = r.body ?: return ERR + "empty"
+                tmp.outputStream().use { out -> body.byteStream().copyTo(out, 64 * 1024) }
+            }
+            if (tmp.length() == 0L) { tmp.delete(); return ERR + "empty" }
+            synchronized(this) { tmp.renameTo(f) || run { f.delete(); tmp.renameTo(f) } }
+            null
+        } catch (e: Exception) { tmp.delete(); ERR + (e.message ?: e.javaClass.simpleName) }
     }
+    /** Fetched into the kept file, then read from it (the plugin needs the text). */
+    private fun downloadToCache(url: String): String =
+        saveToCache(url) ?: runCatching { cacheFile(url).readText() }.getOrElse { ERR + (it.message ?: "read") }
 
     /** The kept copy at once – and a fresh one fetched in the background (at most every 30 minutes per address). */
     private fun cached(url: String): String {
@@ -81,7 +92,7 @@ class PluginRuntime(
         val last = refreshedAt[url] ?: 0L
         if (System.currentTimeMillis() - last > 30 * 60_000L) {
             refreshedAt[url] = System.currentTimeMillis()
-            pool.submit { downloadToCache(url) }
+            pool.submit { saveToCache(url) }
         }
         return runCatching { f.readText() }.getOrElse { downloadToCache(url) }
     }
@@ -91,7 +102,8 @@ class PluginRuntime(
      * quick; later starts have it kept already and refresh it when the plugin asks.
      */
     fun prefetch(urls: List<String>) {
-        urls.filter { !cacheFile(it).exists() }.map { u -> pool.submit { downloadToCache(u) } }
+        // One at a time: three catalogues side by side were too much for a small TV's memory.
+        urls.filter { !cacheFile(it).exists() }.map { u -> pool.submit { synchronized(prefetchLock) { saveToCache(u) } } }
             .forEach { runCatching { it.get(180, TimeUnit.SECONDS) } }
     }
 
