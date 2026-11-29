@@ -1,4 +1,4 @@
-@file:OptIn(androidx.tv.material3.ExperimentalTvMaterial3Api::class)
+@file:OptIn(androidx.tv.material3.ExperimentalTvMaterial3Api::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 
 package app.couchmate.ui
 
@@ -38,6 +38,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -74,6 +77,8 @@ import app.couchmate.tr
  */
 @Composable
 fun SetupScreen(prefs: Prefs, onDone: () -> Unit) {
+    // The text on the left follows the mode chosen in the form.
+    var standalone by remember { mutableStateOf(prefs.standalone) }
     Row(
         Modifier.fillMaxSize().background(Palette.Bg).padding(horizontal = 56.dp, vertical = 44.dp),
         horizontalArrangement = Arrangement.spacedBy(48.dp),
@@ -87,12 +92,13 @@ fun SetupScreen(prefs: Prefs, onDone: () -> Unit) {
             Text(tr("Settings"), fontSize = 20.sp, color = Palette.Dim)
             Spacer(Modifier.height(28.dp))
             Text(
-                tr("Watch together with your friends, perfectly in sync. Everyone connected to the same server ends up in the same room."),
+                if (standalone) tr("Live TV, movies and series from your IPTV provider – right on this TV, no server needed.")
+                else tr("Watch together with your friends, perfectly in sync. Everyone connected to the same server ends up in the same room."),
                 fontSize = 15.sp, color = Palette.Dim, lineHeight = 22.sp,
             )
         }
         SettingsForm(
-            prefs, onSaved = { onDone() }, onCancel = null,
+            prefs, onSaved = { onDone() }, onCancel = null, onMode = { standalone = it == "standalone" },
             modifier = Modifier.weight(1f).fillMaxHeight().background(Palette.Panel, RoundedCornerShape(16.dp)),
         )
     }
@@ -114,7 +120,10 @@ fun SettingsDialog(prefs: Prefs, onClose: () -> Unit, onReconnect: () -> Unit, o
             title = tr("Settings"),
             modifier = Modifier.width(900.dp).heightIn(max = 640.dp)
                 .background(Palette.Panel, RoundedCornerShape(18.dp))
-                .border(1.dp, Palette.Line, RoundedCornerShape(18.dp)),
+                .border(1.dp, Palette.Line, RoundedCornerShape(18.dp))
+                // Focus stays in the popup (it never wanders to the menu behind it); Back closes it.
+                .focusProperties { exit = { androidx.compose.ui.focus.FocusRequester.Cancel } }
+                .focusGroup(),
         )
     }
 }
@@ -131,8 +140,10 @@ private fun SettingsForm(
     modifier: Modifier = Modifier,
     onLanguage: () -> Unit = {},
     title: String? = null,
+    onMode: (String) -> Unit = {},
 ) {
     var mode by remember { mutableStateOf(prefs.mode) }
+    LaunchedEffect(mode) { onMode(mode) }
     var server by remember { mutableStateOf(prefs.serverUrl) }
     var pin by remember { mutableStateOf(prefs.pin) }
     var source by remember { mutableStateOf(prefs.iptvSource) }
@@ -218,14 +229,38 @@ private fun SettingsForm(
     ) {
         if (title != null) Text(title, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Palette.Text)
 
+        SettingsSection(tr("Profile"), if (standalone) tr("Your name on this TV.") else tr("The name the others see when you join.")) {
+            Field(tr("Your name"), name, tr("e.g. Bob"), KeyboardType.Text,
+                Modifier.fillMaxWidth(0.6f).then(if (!prefs.isConfigured) Modifier.focusRequester(firstFocus) else Modifier)) { name = it }
+        }
+
+        SettingsSection(tr("Language"), tr("Menus and buttons in the TV's language. Applies only on this TV.")) {
+            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                val system = java.util.Locale.getDefault().let { it.getDisplayLanguage(it).replaceFirstChar { c -> c.uppercase(it) } }
+                // The TV's language, English, and every language the app carries – each named in its own language.
+                (listOf("auto" to tr("Same as the TV ({language})", "language" to system), "en" to "English") +
+                    I18n.bundled.map { code -> code to java.util.Locale(code).let { it.getDisplayLanguage(it).replaceFirstChar { c -> c.uppercase(it) } } }
+                ).forEach { (code, label) ->
+                    Pill(label, selected = language == code, onClick = {
+                        language = code
+                        prefs.language = code
+                        I18n.configure(context, code)
+                        onLanguage()
+                    })
+                }
+            }
+        }
+
+
         SettingsSection(
             tr("Mode"),
-            tr("With a {app} server you watch together with others, perfectly in sync. Standalone needs no server: add your IPTV provider and watch on this TV.", "app" to APP_NAME),
+            if (standalone) tr("Watch your IPTV provider on this TV – no server needed.")
+            else tr("Connect to a {app} server and watch together with others, perfectly in sync.", "app" to APP_NAME),
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Pill(tr("Server"), selected = !standalone, onClick = { mode = "server" },
-                    modifier = if (!prefs.isConfigured) Modifier.focusRequester(firstFocus) else Modifier)
                 Pill(tr("Standalone"), selected = standalone, onClick = { mode = "standalone" })
+                Pill(tr("Server"), selected = !standalone, onClick = { mode = "server" })
             }
         }
 
@@ -255,28 +290,6 @@ private fun SettingsForm(
                 }
             } else {
                 Field(tr("Playlist address (M3U)"), m3uUrl, tr("e.g. http://provider.com/get.php?…"), KeyboardType.Uri, Modifier.fillMaxWidth()) { m3uUrl = it }
-            }
-        }
-
-        SettingsSection(tr("Profile"), tr("The name the others see when you join.")) {
-            Field(tr("Your name"), name, tr("e.g. Bob"), KeyboardType.Text, Modifier.fillMaxWidth(0.6f)) { name = it }
-        }
-
-        SettingsSection(tr("Language"), tr("Menus and buttons in the TV's language. Applies only on this TV.")) {
-            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                val system = java.util.Locale.getDefault().let { it.getDisplayLanguage(it).replaceFirstChar { c -> c.uppercase(it) } }
-                // The TV's language, English, and every language the app carries – each named in its own language.
-                (listOf("auto" to tr("Same as the TV ({language})", "language" to system), "en" to "English") +
-                    I18n.bundled.map { code -> code to java.util.Locale(code).let { it.getDisplayLanguage(it).replaceFirstChar { c -> c.uppercase(it) } } }
-                ).forEach { (code, label) ->
-                    Pill(label, selected = language == code, onClick = {
-                        language = code
-                        prefs.language = code
-                        I18n.configure(context, code)
-                        onLanguage()
-                    })
-                }
             }
         }
 
@@ -346,29 +359,43 @@ private fun Field(
     onChange: (String) -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    // Typing only after OK on the field – moving past it does not bring up the keyboard.
+    var editing by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    // The keyboard closed (Back, or done): typing ends, so the arrows move between the fields again.
+    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+    val imeVisible = androidx.compose.foundation.layout.WindowInsets.Companion.isImeVisible
+    var imeWasVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(imeVisible) {
+        if (imeVisible) imeWasVisible = true
+        else if (imeWasVisible) { imeWasVisible = false; editing = false }
+    }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = if (focused) Palette.Text else Palette.Dim)
         BasicTextField(
             value = value,
             onValueChange = onChange,
+            readOnly = !editing,
             singleLine = true,
             textStyle = TextStyle(color = Palette.Text, fontSize = 18.sp),
             cursorBrush = SolidColor(Palette.Accent),
             visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
             keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = ImeAction.Next),
-            keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Next) }),
+            keyboardActions = KeyboardActions(onNext = { editing = false; keyboard?.hide(); focusManager.moveFocus(FocusDirection.Next) }),
             modifier = Modifier
                 .fillMaxWidth()
-                .onFocusChanged { focused = it.isFocused }
-                // Up/down/left/right on the remote move between the fields (otherwise you get stuck in the text field).
+                .onFocusChanged { focused = it.isFocused; if (!it.isFocused) editing = false }
+                // OK starts typing; up/down/left/right move between the fields (left/right move the cursor while typing).
                 .onPreviewKeyEvent { ev ->
                     if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    val ok = ev.key == Key.DirectionCenter || ev.key == Key.Enter || ev.key == Key.NumPadEnter
+                    if (ok && !editing) { editing = true; keyboard?.show(); return@onPreviewKeyEvent true }
                     when (ev.key) {
-                        Key.DirectionDown -> focusManager.moveFocus(FocusDirection.Down)
-                        Key.DirectionUp -> focusManager.moveFocus(FocusDirection.Up)
-                        Key.DirectionRight -> if (value.isEmpty()) focusManager.moveFocus(FocusDirection.Right) else false
-                        Key.DirectionLeft -> if (value.isEmpty()) focusManager.moveFocus(FocusDirection.Left) else false
+                        Key.DirectionDown -> { editing = false; focusManager.moveFocus(FocusDirection.Down) }
+                        Key.DirectionUp -> { editing = false; focusManager.moveFocus(FocusDirection.Up) }
+                        Key.DirectionRight -> if (!editing || value.isEmpty()) focusManager.moveFocus(FocusDirection.Right) else false
+                        Key.DirectionLeft -> if (!editing || value.isEmpty()) focusManager.moveFocus(FocusDirection.Left) else false
                         else -> false
                     }
                 }

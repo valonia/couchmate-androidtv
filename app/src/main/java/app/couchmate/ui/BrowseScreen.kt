@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -124,7 +125,7 @@ fun BrowseScreen(sync: SyncClient, api: Api, prefs: app.couchmate.Prefs, overVid
                 }
             }
         }
-        if (showMembers) MembersPanel(members, state?.media?.title)
+        if (showMembers) MembersPanel(members, state?.media?.title, onClose = { showMembers = false })
 
         // A reminder: the channel switches for everyone soon
         val reminder = state?.reminder
@@ -180,13 +181,19 @@ fun rememberTicker(key: Any?): Long {
 
 /** Everyone who is connected – opened from the chip at the bottom of the menu. */
 @Composable
-private fun MembersPanel(members: List<Member>, playing: String?) {
+private fun MembersPanel(members: List<Member>, playing: String?, onClose: () -> Unit) {
     val first = remember { FocusRequester() }
+    // Focus leaving the panel (e.g. ◀ to the menu) closes it – it never stays open behind the focus.
+    var hadFocus by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { delay(80); runCatching { first.requestFocus() } }
     val sorted = members.sortedWith(compareByDescending<Member> { it.watching }.thenBy { it.name.lowercase() })
     Row(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxHeight().background(Color(0x99000000)))
-        Column(Modifier.width(460.dp).fillMaxHeight().background(Palette.Panel).padding(start = 24.dp, end = 24.dp, top = 32.dp, bottom = 24.dp)) {
+        Column(
+            Modifier.width(460.dp).fillMaxHeight().background(Palette.Panel)
+                .onFocusChanged { f -> if (hadFocus && !f.hasFocus) onClose(); hadFocus = f.hasFocus }
+                .padding(start = 24.dp, end = 24.dp, top = 32.dp, bottom = 24.dp),
+        ) {
             Text(tr("{n} connected", "n" to members.size), fontSize = 22.sp, fontWeight = FontWeight.Bold)
             Text(
                 if (playing != null) tr("Watching {title}", "title" to playing) else tr("Nothing is playing right now"),

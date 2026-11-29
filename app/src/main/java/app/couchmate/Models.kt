@@ -306,7 +306,7 @@ class Prefs(context: Context) {
 
     /** "server" (connect to a Couchmate server) or "standalone" (the app runs everything itself, e.g. IPTV). */
     var mode: String
-        get() = sp.getString("mode", "server") ?: "server"
+        get() = sp.getString("mode", null) ?: if (serverUrl.isNotBlank()) "server" else "standalone"
         set(v) = sp.edit().putString("mode", v).apply()
     val standalone get() = mode == "standalone"
 
