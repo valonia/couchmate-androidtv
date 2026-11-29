@@ -71,8 +71,8 @@ class LocalServer(port: Int, private val pin: String, private val plugin: Plugin
 
     private fun menu(): JSONArray {
         val out = JSONArray()
-        out.put(JSONObject().put("core", "favorites").put("plugin", JSONObject.NULL).put("id", "favorites").put("title", "Favorites"))
-        out.put(JSONObject().put("core", "history").put("plugin", JSONObject.NULL).put("id", "history").put("title", "History"))
+        out.put(JSONObject().put("core", "favorites").put("plugin", JSONObject.NULL).put("id", "favorites").put("title", app.couchmate.I18n.lookup("Favorites")))
+        out.put(JSONObject().put("core", "history").put("plugin", JSONObject.NULL).put("id", "history").put("title", app.couchmate.I18n.lookup("History")))
         val entries = runCatching { plugin.call("menu") as? JSONArray }.getOrNull() ?: JSONArray()
         for (i in 0 until entries.length()) {
             val e = entries.optJSONObject(i) ?: continue
@@ -124,7 +124,7 @@ class LocalServer(port: Int, private val pin: String, private val plugin: Plugin
 
 // ---------------------------------------------------------------------- texts
 
-/** { "$t": "…", vars } → the English text with its values filled in (the app has no server to translate it). */
+/** { "$t": "…", vars } → the text in the TV's language (or English) with its values filled in. */
 fun localize(v: Any?): Any? = when (v) {
     is JSONObject -> if (v.has("\$t") && v.opt("\$t") is String) text(v) else JSONObject().also { o -> v.keys().forEach { k -> o.put(k, localize(v.opt(k)) ?: JSONObject.NULL) } }
     is JSONArray -> JSONArray().also { a -> for (i in 0 until v.length()) a.put(localize(v.opt(i)) ?: JSONObject.NULL) }
@@ -134,7 +134,8 @@ fun localize(v: Any?): Any? = when (v) {
 fun text(v: Any?): String = when (v) {
     null, JSONObject.NULL -> ""
     is JSONObject -> if (v.has("\$t")) {
-        var s = v.optString("\$t")
+        // In the TV's language when the app carries a translation (there is no server to translate it).
+        var s = app.couchmate.I18n.lookup(v.optString("\$t"))
         v.optJSONObject("vars")?.let { vars -> vars.keys().forEach { k -> s = s.replace("{$k}", text(vars.opt(k))) } }
         s
     } else v.toString()

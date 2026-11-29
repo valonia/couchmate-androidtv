@@ -28,18 +28,30 @@ object I18n {
     private val tries = HashMap<String, Int>()
     private var prefs: android.content.SharedPreferences? = null
 
-    /** The language to use: the TV's own language, unless the user chose English. */
+    /** The languages the app carries translations for (assets/i18n/<code>.json) – also without a server. */
+    val bundled = listOf("sv", "nb", "da", "fi", "de", "fr", "es", "pt", "it", "nl", "pl", "tr")
+
+    /** The language to use: the TV's own language ("auto"), English ("en") or one chosen in Settings. */
     fun resolve(pref: String): String? {
         if (pref == "en") return null
-        val sys = Locale.getDefault().language.lowercase()
+        if (pref != "auto" && pref.isNotBlank()) return pref
+        val sys = Locale.getDefault().language.lowercase().let { if (it == "no" || it == "nn") "nb" else it }
         return if (sys.isBlank() || sys == "en") null else sys
     }
+
+    /** The text in the chosen language when there is a translation, else the English text (no server asked). */
+    fun lookup(text: String): String = if (lang == null) text else dict[text] ?: text
 
     fun configure(context: Context, pref: String) {
         val l = resolve(pref)
         prefs = context.getSharedPreferences("couchmate_i18n", Context.MODE_PRIVATE)
         dict.clear()
         synchronized(pending) { pending.clear(); tries.clear() }
+        // The translations the app carries come first; what the server translated (and kept on this TV) wins.
+        if (l != null) runCatching {
+            val o = JSONObject(context.assets.open("i18n/$l.json").bufferedReader().use { it.readText() })
+            for (k in o.keys()) dict[k] = o.getString(k)
+        }
         if (l != null) {
             runCatching {
                 val o = JSONObject(prefs?.getString(l, null) ?: "{}")

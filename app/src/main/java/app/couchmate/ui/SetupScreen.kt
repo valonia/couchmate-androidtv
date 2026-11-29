@@ -262,12 +262,13 @@ private fun SettingsForm(
             Field(tr("Your name"), name, tr("e.g. Bob"), KeyboardType.Text, Modifier.fillMaxWidth(0.6f)) { name = it }
         }
 
-        SettingsSection(tr("Language"), tr("Menus and buttons in the TV's language, translated by the server. Applies only on this TV.")) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        SettingsSection(tr("Language"), tr("Menus and buttons in the TV's language. Applies only on this TV.")) {
+            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 val system = java.util.Locale.getDefault().let { it.getDisplayLanguage(it).replaceFirstChar { c -> c.uppercase(it) } }
-                listOf(
-                    "auto" to tr("Same as the TV ({language})", "language" to system),
-                    "en" to "English",
+                // The TV's language, English, and every language the app carries – each named in its own language.
+                (listOf("auto" to tr("Same as the TV ({language})", "language" to system), "en" to "English") +
+                    I18n.bundled.map { code -> code to java.util.Locale(code).let { it.getDisplayLanguage(it).replaceFirstChar { c -> c.uppercase(it) } } }
                 ).forEach { (code, label) ->
                     Pill(label, selected = language == code, onClick = {
                         language = code
