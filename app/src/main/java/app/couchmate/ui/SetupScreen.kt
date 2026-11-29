@@ -119,7 +119,10 @@ fun SettingsDialog(prefs: Prefs, onClose: () -> Unit, onReconnect: () -> Unit, o
     }
 }
 
-/** The form itself: server, PIN, name and language. [onSaved] gets whether the connection changed. */
+/**
+ * The form itself: server or standalone (and then the IPTV source), name and language. [onSaved] gets whether the
+ * connection changed. Both modes keep their own settings, so switching back and forth needs nothing filled in again.
+ */
 @Composable
 private fun SettingsForm(
     prefs: Prefs,
@@ -129,8 +132,15 @@ private fun SettingsForm(
     onLanguage: () -> Unit = {},
     title: String? = null,
 ) {
+    var mode by remember { mutableStateOf(prefs.mode) }
     var server by remember { mutableStateOf(prefs.serverUrl) }
     var pin by remember { mutableStateOf(prefs.pin) }
+    var source by remember { mutableStateOf(prefs.iptvSource) }
+    var xtreamUrl by remember { mutableStateOf(prefs.xtreamUrl) }
+    var xtreamUser by remember { mutableStateOf(prefs.xtreamUser) }
+    var xtreamPass by remember { mutableStateOf(prefs.xtreamPass) }
+    var m3uUrl by remember { mutableStateOf(prefs.m3uUrl) }
+    val standalone = mode == "standalone"
     var name by remember { mutableStateOf(prefs.name) }
     var language by remember { mutableStateOf(prefs.language) }
     var status by remember { mutableStateOf<String?>(null) }
@@ -142,9 +152,44 @@ private fun SettingsForm(
     // Start on "Save" if everything is filled in (so the keyboard does not pop up), otherwise on the server address.
     LaunchedEffect(Unit) { delay(120); runCatching { firstFocus.requestFocus() } }
 
+    fun saveStandalone() {
+        val changed = !prefs.standalone || source != prefs.iptvSource || xtreamUrl.trim() != prefs.xtreamUrl || xtreamUser.trim() != prefs.xtreamUser ||
+            xtreamPass.trim() != prefs.xtreamPass || m3uUrl.trim() != prefs.m3uUrl || name.trim() != prefs.name
+        if (!changed && prefs.isConfigured) { onSaved(false); return }
+        testing = true
+        status = null
+        scope.launch {
+            try {
+                // Xtream: check the login with the provider before saving (M3U is read when it is used).
+                if (source == "xtream") kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val base = xtreamUrl.trim().trimEnd('/').let { if (Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(it)) it else "http://$it" }
+                    val enc = { v: String -> java.net.URLEncoder.encode(v.trim(), "UTF-8") }
+                    val req = okhttp3.Request.Builder().url("$base/player_api.php?username=${enc(xtreamUser)}&password=${enc(xtreamPass)}").build()
+                    okhttp3.OkHttpClient.Builder().callTimeout(20, java.util.concurrent.TimeUnit.SECONDS).build().newCall(req).execute().use { r ->
+                        val o = runCatching { org.json.JSONObject(r.body?.string() ?: "") }.getOrNull()
+                        if (!r.isSuccessful || o?.optJSONObject("user_info")?.optInt("auth", 0) != 1) throw Exception(tr("The provider did not accept the username or password"))
+                    }
+                }
+                prefs.mode = "standalone"
+                prefs.iptvSource = source
+                prefs.xtreamUrl = xtreamUrl.trim()
+                prefs.xtreamUser = xtreamUser.trim()
+                prefs.xtreamPass = xtreamPass.trim()
+                prefs.m3uUrl = m3uUrl.trim()
+                prefs.name = name.trim()
+                onSaved(true)
+            } catch (e: Exception) {
+                status = tr("Could not connect: {message}", "message" to e.message)
+            } finally {
+                testing = false
+            }
+        }
+    }
+
     fun save() {
+        if (standalone) { saveStandalone(); return }
         val url = normalizeUrl(server)
-        val changed = url != prefs.serverUrl || pin.trim() != prefs.pin || name.trim() != prefs.name
+        val changed = prefs.standalone || url != prefs.serverUrl || pin.trim() != prefs.pin || name.trim() != prefs.name
         if (!changed && prefs.isConfigured) { onSaved(false); return }
         testing = true
         status = null
@@ -154,6 +199,7 @@ private fun SettingsForm(
                 val info = api.info()
                 if (!info.ready) throw Exception(tr("The server is not set up yet. Set a PIN code in the admin panel."))
                 api.auth()
+                prefs.mode = "server"
                 prefs.serverUrl = url
                 prefs.pin = pin.trim()
                 prefs.name = name.trim()
@@ -173,15 +219,42 @@ private fun SettingsForm(
         if (title != null) Text(title, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Palette.Text)
 
         SettingsSection(
+            tr("Mode"),
+            tr("With a {app} server you watch together with others, perfectly in sync. Standalone needs no server: add your IPTV provider and watch on this TV.", "app" to APP_NAME),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Pill(tr("Server"), selected = !standalone, onClick = { mode = "server" },
+                    modifier = if (!prefs.isConfigured) Modifier.focusRequester(firstFocus) else Modifier)
+                Pill(tr("Standalone"), selected = standalone, onClick = { mode = "standalone" })
+            }
+        }
+
+        if (!standalone) SettingsSection(
             tr("Connection"),
             tr("The address of your {app} server and the PIN code you were given.", "app" to APP_NAME),
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Field(
-                    tr("Server address"), server, tr("e.g. 192.168.1.10:8787"),
-                    KeyboardType.Uri, Modifier.weight(2f).then(if (!prefs.isConfigured) Modifier.focusRequester(firstFocus) else Modifier),
-                ) { server = it }
+                Field(tr("Server address"), server, tr("e.g. 192.168.1.10:8787"), KeyboardType.Uri, Modifier.weight(2f)) { server = it }
                 Field(tr("PIN code"), pin, "••••", KeyboardType.Password, Modifier.weight(1f), password = true) { pin = it }
+            }
+        }
+
+        if (standalone) SettingsSection(
+            tr("IPTV"),
+            tr("Your IPTV provider: Xtream codes (server, username and password) or an M3U playlist. Only add a provider you have the right to use."),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Pill("Xtream", selected = source == "xtream", onClick = { source = "xtream" })
+                Pill("M3U", selected = source == "m3u", onClick = { source = "m3u" })
+            }
+            if (source == "xtream") {
+                Field(tr("Server address"), xtreamUrl, tr("e.g. http://provider.com:8080"), KeyboardType.Uri, Modifier.fillMaxWidth()) { xtreamUrl = it }
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Field(tr("Username"), xtreamUser, "", KeyboardType.Text, Modifier.weight(1f)) { xtreamUser = it }
+                    Field(tr("Password"), xtreamPass, "••••", KeyboardType.Password, Modifier.weight(1f), password = true) { xtreamPass = it }
+                }
+            } else {
+                Field(tr("Playlist address (M3U)"), m3uUrl, tr("e.g. http://provider.com/get.php?…"), KeyboardType.Uri, Modifier.fillMaxWidth()) { m3uUrl = it }
             }
         }
 
@@ -209,9 +282,10 @@ private fun SettingsForm(
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 ActionButton(
-                    text = if (testing) tr("Connecting…") else if (prefs.isConfigured) tr("Save") else tr("Connect"),
+                    text = if (testing) tr("Connecting…") else if (prefs.isConfigured) tr("Save") else if (standalone) tr("Start") else tr("Connect"),
                     primary = true,
-                    enabled = !testing && server.isNotBlank() && name.isNotBlank(),
+                    enabled = !testing && name.isNotBlank() && (if (!standalone) server.isNotBlank()
+                        else if (source == "xtream") xtreamUrl.isNotBlank() && xtreamUser.isNotBlank() && xtreamPass.isNotBlank() else m3uUrl.isNotBlank()),
                     onClick = { save() },
                     modifier = if (prefs.isConfigured) Modifier.focusRequester(firstFocus) else Modifier,
                 )

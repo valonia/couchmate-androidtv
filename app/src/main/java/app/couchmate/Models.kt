@@ -304,5 +304,32 @@ class Prefs(context: Context) {
         get() = sp.getString("language", "auto") ?: "auto"
         set(v) = sp.edit().putString("language", v).apply()
 
-    val isConfigured get() = serverUrl.isNotBlank() && name.isNotBlank()
+    /** "server" (connect to a Couchmate server) or "standalone" (the app runs everything itself, e.g. IPTV). */
+    var mode: String
+        get() = sp.getString("mode", "server") ?: "server"
+        set(v) = sp.edit().putString("mode", v).apply()
+    val standalone get() = mode == "standalone"
+
+    /** Standalone: where IPTV comes from – "xtream" (server address, username, password) or "m3u" (a playlist). */
+    var iptvSource: String
+        get() = sp.getString("iptvSource", "xtream") ?: "xtream"
+        set(v) = sp.edit().putString("iptvSource", v).apply()
+    var xtreamUrl: String
+        get() = sp.getString("xtreamUrl", "") ?: ""
+        set(v) = sp.edit().putString("xtreamUrl", v).apply()
+    var xtreamUser: String
+        get() = sp.getString("xtreamUser", "") ?: ""
+        set(v) = sp.edit().putString("xtreamUser", v).apply()
+    var xtreamPass: String
+        get() = sp.getString("xtreamPass", "") ?: ""
+        set(v) = sp.edit().putString("xtreamPass", v).apply()
+    var m3uUrl: String
+        get() = sp.getString("m3uUrl", "") ?: ""
+        set(v) = sp.edit().putString("m3uUrl", v).apply()
+
+    /** Where the app connects: the server – or, standalone, the small one inside the app. */
+    val connectionUrl get() = if (standalone) app.couchmate.standalone.Standalone.URL else serverUrl
+    val connectionPin get() = if (standalone) app.couchmate.standalone.Standalone.PIN else pin
+
+    val isConfigured get() = name.isNotBlank() && (if (standalone) true else serverUrl.isNotBlank())
 }
