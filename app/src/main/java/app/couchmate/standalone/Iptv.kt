@@ -99,7 +99,8 @@ class Iptv(
                 .put("item", JSONObject().put("id", "series:{series_id}").put("kind", "series").put("action", "open").put("view", "show").put("title", "{name}").put("image", "{cover}"))),
         )
     }
-    private fun catalogFile(kind: String): File? = catalog[kind]?.let { runCatching { kept.kept(it.url) }.getOrNull() }
+    /** The whole catalogue changes slowly – fetched again at most every 6 hours ("Update" in the settings: at once). */
+    private fun catalogFile(kind: String): File? = catalog[kind]?.let { runCatching { kept.kept(it.url, CATALOG_REFRESH_MS) }.getOrNull() }
 
     private fun categories(kind: String): List<Pair<String, String>> {
         if (m3uMode) return if (kind == "live") m3u().groups else emptyList()
@@ -633,6 +634,7 @@ class Iptv(
     }
 
     companion object {
+        private const val CATALOG_REFRESH_MS = 6 * 3600_000L
         private val CONTROL = Regex("[\\u0000-\\u001f]")
         private val BRACKETS = Regex("\\s*[\\[(][^\\])]*[\\])]")
         private val SPACES = Regex("\\s{2,}")

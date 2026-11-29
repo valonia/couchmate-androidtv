@@ -82,15 +82,69 @@ object SearchIndex {
 
     private fun indexFor(src: Source, file: File?): Index? {
         if (file == null || !file.exists()) return indexes[src.url]
-        val have = indexes[src.url]
-        if (have == null) return synchronized(src.url.intern()) { indexes[src.url] ?: build(src, file)?.also { indexes[src.url] = it } }
-        // A fresher list: rebuilt beside, the old one answers meanwhile.
+        // The index kept on the TV first (a second or so) – reading the whole list again takes half a minute on a
+        // small TV with a big provider.
+        val have = indexes[src.url] ?: synchronized(src.url.intern()) {
+            indexes[src.url] ?: (read(src, file) ?: build(src, file)?.also { write(src, file, it) })?.also { indexes[src.url] = it }
+        } ?: return null
+        // A fresher list (or a kept index from before it): rebuilt beside, the old one answers meanwhile.
         if (file.lastModified() != have.modified && building.add(src.url)) {
             thread(name = "couchmate-index") {
-                try { build(src, file)?.let { indexes[src.url] = it } } finally { building.remove(src.url) }
+                try { build(src, file)?.let { indexes[src.url] = it; write(src, file, it) } } finally { building.remove(src.url) }
             }
         }
         return have
+    }
+
+    // ---- the index kept on the TV, beside its list: which list it was read from (its time), the fields, the rows
+
+    private const val MAGIC = 0x43494458 // "CIDX"
+    private const val VERSION = 1
+    private fun indexFile(file: File) = File(file.path + ".idx")
+
+    private fun write(src: Source, file: File, index: Index) {
+        val f = indexFile(file)
+        val tmp = File(f.path + ".tmp")
+        runCatching {
+            java.io.DataOutputStream(java.io.BufferedOutputStream(tmp.outputStream(), 256 * 1024)).use { o ->
+                o.writeInt(MAGIC); o.writeInt(VERSION); o.writeLong(index.modified)
+                o.writeUTF(src.fields.joinToString(","))
+                o.writeInt(index.keys.size)
+                for (i in index.keys.indices) {
+                    o.writeUTF(index.keys[i].take(8000))
+                    for (v in index.values[i]) { o.writeBoolean(v != null); if (v != null) o.writeUTF(v.take(8000)) }
+                }
+            }
+            tmp.renameTo(f) || run { f.delete(); tmp.renameTo(f) }
+        }.onFailure { tmp.delete(); Log.w("CouchmateLocal", "keeping index ${src.id}: ${it.message}") }
+    }
+
+    /** The kept index – also one from an older list (then rebuilt beside it). Null when there is none or it does not fit. */
+    private fun read(src: Source, file: File): Index? {
+        val f = indexFile(file)
+        if (!f.exists()) return null
+        return try {
+            val started = System.currentTimeMillis()
+            java.io.DataInputStream(java.io.BufferedInputStream(f.inputStream(), 256 * 1024)).use { i ->
+                if (i.readInt() != MAGIC || i.readInt() != VERSION) return null
+                val modified = i.readLong()
+                if (i.readUTF() != src.fields.joinToString(",")) return null
+                val n = i.readInt()
+                val keys = arrayOfNulls<String>(n)
+                val values = arrayOfNulls<Array<String?>>(n)
+                for (r in 0 until n) {
+                    keys[r] = i.readUTF()
+                    values[r] = Array(src.fields.size) { if (i.readBoolean()) i.readUTF() else null }
+                }
+                @Suppress("UNCHECKED_CAST")
+                Index(modified, keys as Array<String>, values as Array<Array<String?>>).also {
+                    Log.i("CouchmateLocal", "search index ${src.id}: $n entries read from the TV in ${System.currentTimeMillis() - started} ms")
+                }
+            }
+        } catch (e: Exception) {
+            Log.w("CouchmateLocal", "kept index ${src.id}: ${e.message}")
+            null
+        }
     }
 
     private fun build(src: Source, file: File): Index? = try {

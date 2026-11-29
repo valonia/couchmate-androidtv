@@ -48,6 +48,9 @@ class Kept(context: Context) {
                 tmp.outputStream().use { out -> body.byteStream().copyTo(out, 64 * 1024) }
             }
             if (tmp.length() == 0L) throw IOException("empty")
+            // The same as what is kept: the old file stays (its time too), so what was read from it still holds –
+            // e.g. the search index is not built again for nothing.
+            if (f.exists() && f.length() == tmp.length() && checksum(f) == checksum(tmp)) return
             synchronized(this) { tmp.renameTo(f) || run { f.delete(); tmp.renameTo(f) } }
         } finally { tmp.delete() }
     }
@@ -59,7 +62,9 @@ class Kept(context: Context) {
     fun kept(url: String, refreshMs: Long = 30 * 60_000L): File {
         val f = file(url)
         if (!f.exists()) { save(url); return f }
-        if (System.currentTimeMillis() - (refreshedAt[url] ?: 0L) > refreshMs) {
+        // Counted from when it was last fetched – also across restarts (the file's time), so a restart does not
+        // fetch everything again.
+        if (System.currentTimeMillis() - maxOf(refreshedAt[url] ?: 0L, f.lastModified()) > refreshMs) {
             refreshedAt[url] = System.currentTimeMillis()
             pool.submit { runCatching { save(url) } }
         }
@@ -79,6 +84,15 @@ class Kept(context: Context) {
         }
         progress(todo.size, todo.size)
         problems
+    }
+
+    private fun checksum(f: File): Long {
+        val crc = java.util.zip.CRC32()
+        f.inputStream().buffered(256 * 1024).use { s ->
+            val buf = ByteArray(256 * 1024)
+            while (true) { val n = s.read(buf); if (n <= 0) break; crc.update(buf, 0, n) }
+        }
+        return crc.value
     }
 
     private fun request(url: String) = Request.Builder().url(url).header("User-Agent", "Couchmate").build()
