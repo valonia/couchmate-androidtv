@@ -110,26 +110,47 @@ fun SetupScreen(prefs: Prefs, onDone: () -> Unit) {
 }
 
 /**
- * Settings as a popup on top of the menu. Changing the server, PIN or name reconnects ([onReconnect]);
- * the language changes straight away. Back or Cancel closes it.
+ * Settings as a panel that slides in from the right, over the dimmed menu (like the player's own panels).
+ * Changing the server, PIN, name or playlists reconnects ([onReconnect]); the language changes straight away.
+ * Back or Cancel slides it out again.
  */
 @Composable
 fun SettingsDialog(prefs: Prefs, onClose: () -> Unit, onReconnect: () -> Unit, onLanguage: () -> Unit) {
-    BackHandler { onClose() }
-    Box(Modifier.fillMaxSize().background(Color(0xB3000000)), contentAlignment = Alignment.Center) {
-        SettingsForm(
-            prefs,
-            onSaved = { changed -> if (changed) onReconnect() else onClose() },
-            onCancel = onClose,
-            onLanguage = onLanguage,
-            title = tr("Settings"),
-            modifier = Modifier.width(900.dp).heightIn(max = 640.dp)
-                .background(Palette.Panel, RoundedCornerShape(18.dp))
-                .border(1.dp, Palette.Line, RoundedCornerShape(18.dp))
-                // Focus stays in the popup (it never wanders to the menu behind it); Back closes it.
-                .focusProperties { exit = { androidx.compose.ui.focus.FocusRequester.Cancel } }
-                .focusGroup(),
-        )
+    val shown = remember { androidx.compose.animation.core.MutableTransitionState(false).apply { targetState = true } }
+    val scope = rememberCoroutineScope()
+    // Slides out first, then leaves.
+    fun leave(then: () -> Unit) {
+        if (!shown.targetState) return
+        shown.targetState = false
+        scope.launch { delay(220); then() }
+    }
+    BackHandler { leave(onClose) }
+    Box(Modifier.fillMaxSize()) {
+        androidx.compose.animation.AnimatedVisibility(shown, enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()) {
+            Box(Modifier.fillMaxSize().background(Color(0x99000000)))
+        }
+        androidx.compose.animation.AnimatedVisibility(
+            shown,
+            modifier = Modifier.align(Alignment.CenterEnd),
+            enter = androidx.compose.animation.slideInHorizontally { it } + androidx.compose.animation.fadeIn(),
+            exit = androidx.compose.animation.slideOutHorizontally { it } + androidx.compose.animation.fadeOut(),
+        ) {
+            Row(Modifier.fillMaxHeight()) {
+                Box(Modifier.width(1.dp).fillMaxHeight().background(Palette.Line))
+                SettingsForm(
+                    prefs,
+                    onSaved = { changed -> leave(if (changed) onReconnect else onClose) },
+                    onCancel = { leave(onClose) },
+                    onLanguage = onLanguage,
+                    title = tr("Settings"),
+                    modifier = Modifier.width(780.dp).fillMaxHeight()
+                        .background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color(0xFF0D1015), Color(0xFF0A0C10))))
+                        // Focus stays in the panel (it never wanders to the menu behind it); Back closes it.
+                        .focusProperties { exit = { androidx.compose.ui.focus.FocusRequester.Cancel } }
+                        .focusGroup(),
+                )
+            }
+        }
     }
 }
 
