@@ -108,12 +108,16 @@ fun BrowseScreen(sync: SyncClient, api: Api, prefs: app.couchmate.Prefs, overVid
             Box(Modifier.weight(1f).fillMaxHeight().padding(start = 20.dp, end = 24.dp, top = 22.dp, bottom = 20.dp)) {
                 val sel = selected
                 val entry = menu?.firstOrNull { it.key == sel }
+                // Search, Favorites and History come from a plugin (the server's built-in Home) when the server has
+                // one; otherwise the app draws them itself.
+                val searchEntry = menu?.firstOrNull { it.core == "search" && it.plugin != null }
                 when {
+                    sel == SEARCH_KEY && searchEntry != null -> key(searchEntry.key + "/view") { ViewHost(sync, api, ViewRef(searchEntry.plugin!!, searchEntry.id)) }
                     sel == SEARCH_KEY -> SearchScreen(sync, api)
-                    entry?.core == "favorites" -> FavoritesScreen(sync, api)
-                    entry?.core == "history" -> HistoryScreen(sync, api)
                     // A plugin's menu entry: its own view, built by the plugin (open → more views, Back → back).
                     entry?.plugin != null -> key(entry.key) { ViewHost(sync, api, ViewRef(entry.plugin, entry.id)) }
+                    entry?.core == "favorites" -> FavoritesScreen(sync, api)
+                    entry?.core == "history" -> HistoryScreen(sync, api)
                     menu == null && menuError != null -> Message(tr("Error: {message}", "message" to menuError), error = true)
                     menu == null -> SkeletonPage()
                     menu?.none { it.plugin != null } == true -> Message(tr("Nothing to watch yet. Switch on a plugin in the admin panel on the server."))

@@ -157,7 +157,8 @@ fun SideNav(
                 modifier = if (searchHoldsFocus) Modifier.focusRequester(selectedFocus) else Modifier,
                 height = rowHeight,
             )
-            entries.forEach { e ->
+            // A plugin's search page is drawn as the Search entry above.
+            entries.filter { it.core != "search" }.forEach { e ->
                 val sel = e.key == selectedKey
                 NavItem(
                     icon = if (e.core != null) coreIcon(e.core) else pluginIcon(e.icon),

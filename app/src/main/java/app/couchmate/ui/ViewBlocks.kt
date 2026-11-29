@@ -284,7 +284,29 @@ internal fun ViewContext.ListBlock(node: JSONObject, modifier: Modifier, grid: B
             }
         }
     }
-    val listMod = m.focusEntry(entry) { val i = initial(); arrayOf<Any?>(entry.last, keys.firstOrNull { it == i } ?: keys.firstOrNull { it == selected }) }
+    // The focused item went away (e.g. removed from the history): focus moves to the one now in its place instead
+    // of falling out of the list to the menu.
+    var hadFocus by remember { mutableStateOf(false) }
+    var lostAt by remember { mutableStateOf(0L) }
+    var prevKeys by remember { mutableStateOf(keys) }
+    LaunchedEffect(keys) {
+        val last = entry.last as? String
+        val old = prevKeys
+        prevKeys = keys
+        if (last == null || last in keys || keys.isEmpty()) return@LaunchedEffect
+        if (!hadFocus && android.os.SystemClock.elapsedRealtime() - lostAt > 1500) return@LaunchedEffect
+        val at = old.indexOf(last).coerceAtLeast(0).coerceAtMost(keys.size - 1)
+        entry.last = keys[at]
+        // Twice: the row may not be laid out yet the first time.
+        for (wait in longArrayOf(120, 350)) {
+            delay(wait)
+            entry.focus()
+        }
+    }
+    val listMod = m.onFocusChanged { f ->
+        if (hadFocus && !f.hasFocus) lostAt = android.os.SystemClock.elapsedRealtime()
+        hadFocus = f.hasFocus
+    }.focusEntry(entry) { val i = initial(); arrayOf<Any?>(entry.last, keys.firstOrNull { it == i } ?: keys.firstOrNull { it == selected }) }
     if (node.optString("direction") == "horizontal") {
         LazyRow(state = state, modifier = listMod, contentPadding = content, horizontalArrangement = Arrangement.spacedBy(gap), content = body)
     } else {
@@ -333,7 +355,8 @@ internal fun ItemBox(
                     val b = buttons.optJSONObject(i) ?: continue
                     if (!visible(b)) continue
                     Spacer(Modifier.width(8.dp))
-                    Pill(string(b.opt("text")), selected = false, onClick = { run(b.opt("onClick")) })
+                    // A button counts as being on its row (e.g. focus comes back to the row after "Remove").
+                    Pill(string(b.opt("text")), selected = false, onClick = { run(b.opt("onClick")) }, onFocus = onFocus)
                 }
             }
         }
@@ -412,10 +435,12 @@ fun ViewScreen(sync: SyncClient, api: Api, ref: ViewRef, open: (ViewRef) -> Unit
         }
     }
     val restored = remember(ref.key) { state.isNotEmpty() }
-    // New translations on the server: fetch the view again (its state is kept).
+    // New translations on the server, or the plugin says its views changed: fetch the view again (state is kept).
     val texts by sync.textsVersion.collectAsState()
+    val views by sync.viewVersions.collectAsState()
+    val changed = views[ref.plugin] ?: 0
     var firstLoad by remember(ref.key) { mutableStateOf(true) }
-    LaunchedEffect(ref.key, texts) {
+    LaunchedEffect(ref.key, texts, changed) {
         var first = firstLoad
         firstLoad = false
         while (true) {

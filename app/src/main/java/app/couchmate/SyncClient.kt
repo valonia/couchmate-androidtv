@@ -61,6 +61,18 @@ class SyncClient(
     val menuVersion = MutableStateFlow(0)
     /** Counts up when the server has new translations: the menu and the open view are fetched again. */
     val textsVersion = MutableStateFlow(0)
+    /** Per plugin: bumped when its open views should be fetched again (the server says so, or an action ran). */
+    val viewVersions = MutableStateFlow<Map<String, Int>>(emptyMap())
+    fun viewChanged(plugin: String) { viewVersions.value = viewVersions.value + (plugin to ((viewVersions.value[plugin] ?: 0) + 1)) }
+
+    /** Runs a plugin's action ({ call }) and then fetches its views again. */
+    fun callAction(plugin: String, name: String, params: Map<String, String>) {
+        scope.launch {
+            runCatching { api.callAction(plugin, name, params) }
+                .onFailure { e -> notice.value = System.currentTimeMillis() to (e.message ?: "") }
+            viewChanged(plugin)
+        }
+    }
     /** Counts up when the history changed (something started, removed, cleared). */
     val historyVersion = MutableStateFlow(0)
     /** Live chat for the stream that plays (only while it is shown). */
@@ -198,6 +210,7 @@ class SyncClient(
                 Member(m.optString("id"), m.optString("name"), m.optString("device"), m.optBoolean("watching"))
             }
             "menu_changed" -> menuVersion.value++
+            "view_changed" -> o.optStringOrNull("plugin")?.let { viewChanged(it) }
             "texts_changed" -> { textsVersion.value++; menuVersion.value++ }
             "translations_changed" -> {
                 I18n.invalidate(o.optStringOrNull("lang"))

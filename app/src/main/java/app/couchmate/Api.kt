@@ -72,7 +72,8 @@ class Api(private val base: String, private val pin: String) {
 
     suspend fun auth() { call("/api/auth") }
 
-    suspend fun menu(): List<MenuEntry> = JSONArray(call("/api/menu")).mapObjects { o ->
+    // caps=search: this app can draw a plugin's search page (the server then sends it as the first entry).
+    suspend fun menu(): List<MenuEntry> = JSONArray(call("/api/menu?caps=search")).mapObjects { o ->
         MenuEntry(o.optStringOrNull("core"), o.optStringOrNull("plugin"), o.optString("id"), o.optString("title"), o.optStringOrNull("icon"))
     }
 
@@ -80,6 +81,11 @@ class Api(private val base: String, private val pin: String) {
     suspend fun view(plugin: String, id: String, params: Map<String, String> = emptyMap()): JSONObject {
         val qs = params.entries.joinToString("") { "&" + enc(it.key) + "=" + enc(it.value) }
         return JSONObject(call("/api/view/${enc(plugin)}/${enc(id)}?_=1$qs"))
+    }
+
+    /** A plugin's own action from a view ({ call: 'name', params }). */
+    suspend fun callAction(plugin: String, name: String, params: Map<String, String>) {
+        call("/api/call/${enc(plugin)}/${enc(name)}", body = JSONObject(params).toString())
     }
 
     /** Data a view loads (any JSON: an array, an object …). */

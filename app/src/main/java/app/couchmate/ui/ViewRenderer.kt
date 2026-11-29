@@ -8,6 +8,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -284,7 +286,7 @@ internal fun ViewContext.params(o: JSONObject?): Map<String, String> {
 
 // ---------------------------------------------------------------------------------------------- actions
 
-/** Runs an action: { play } { open, params } { set } { favorite } { remind } { if, then, else } { back }, or a list of them. */
+/** Runs an action: { play } { open, plugin, params } { set } { favorite } { remind } { call, params } { if, then, else } { back }, or a list of them. */
 fun ViewContext.run(action: Any?) {
     when (action) {
         is JSONArray -> for (i in 0 until action.length()) run(action.opt(i))
@@ -300,7 +302,9 @@ fun ViewContext.run(action: Any?) {
                 // An explicit 0 ("start over") restarts even what already plays; anything else on it opens the fullscreen.
                 sync.load(if (item.subtitle == null && sub != null) item.copy(subtitle = sub) else item, pos, exact = given == 0.0)
             }
-            if (action.has("open")) open(ViewRef(action.optString("plugin").ifEmpty { plugin }, string(action.opt("open")), params(action.optJSONObject("params"))))
+            if (action.has("open")) open(ViewRef(string(action.opt("plugin")).ifEmpty { plugin }, string(action.opt("open")), params(action.optJSONObject("params"))))
+            // The plugin's own action (e.g. "remove from history"); its views are fetched again afterwards.
+            if (action.has("call")) sync.callAction(plugin, string(action.opt("call")), params(action.optJSONObject("params")))
             action.optJSONObject("set")?.let { set -> for (k in set.keys()) state[k] = value(set.opt(k)) }
             if (action.has("favorite")) toItem(value(action.opt("favorite")))?.let { sync.toggleFavorite(it) }
             action.optJSONObject("remind")?.let { r ->
@@ -485,8 +489,9 @@ internal fun ViewContext.Draw(type: String, node: JSONObject, modifier: Modifier
             horizontalArrangement = Arrangement.spacedBy((dpOf(node.opt("gap")) ?: 0.dp)),
             verticalAlignment = when (node.optString("align")) { "center" -> Alignment.CenterVertically; "bottom" -> Alignment.Bottom; else -> Alignment.Top },
         ) { RowChildren(this@Draw, node) }
+        // "scroll": true – a column taller than the screen scrolls (focus moving down brings rows into view).
         "column" -> Column(
-            base(node, modifier),
+            base(node, modifier).then(if (node.optBoolean("scroll")) Modifier.verticalScroll(rememberScrollState()) else Modifier),
             verticalArrangement = Arrangement.spacedBy((dpOf(node.opt("gap")) ?: 0.dp)),
             horizontalAlignment = when (node.optString("align")) { "center" -> Alignment.CenterHorizontally; "end" -> Alignment.End; else -> Alignment.Start },
         ) { ColumnChildren(this@Draw, node) }
@@ -526,6 +531,7 @@ internal fun ViewContext.Draw(type: String, node: JSONObject, modifier: Modifier
         }
         "list" -> ListBlock(node, modifier, grid = false)
         "grid" -> ListBlock(node, modifier, grid = true)
+        "input" -> InputBlock(node, modifier)
         else -> Unit
     }
 }
