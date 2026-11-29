@@ -295,6 +295,9 @@ internal fun ViewContext.ListBlock(node: JSONObject, modifier: Modifier, grid: B
         prevKeys = keys
         if (last == null || last in keys || keys.isEmpty()) return@LaunchedEffect
         if (!hadFocus && android.os.SystemClock.elapsedRealtime() - lostAt > 1500) return@LaunchedEffect
+        // A whole other list (e.g. the next season's episodes while browsing the seasons above): nothing was
+        // removed – focus stays where it was moved to.
+        if (!hadFocus && old.none { it in keys }) return@LaunchedEffect
         val at = old.indexOf(last).coerceAtLeast(0).coerceAtMost(keys.size - 1)
         entry.last = keys[at]
         // Twice: the row may not be laid out yet the first time.
