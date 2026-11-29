@@ -327,9 +327,54 @@ class Prefs(context: Context) {
         get() = sp.getString("m3uUrl", "") ?: ""
         set(v) = sp.edit().putString("m3uUrl", v).apply()
 
+    /**
+     * Standalone: the IPTV playlists, each with its own rows in the menu. The first time, the single source set up
+     * before becomes the first one (id "iptv", so its favourites and history stay).
+     */
+    var playlists: List<Playlist>
+        get() {
+            val raw = sp.getString("playlists", null)
+                ?: return if (if (iptvSource == "m3u") m3uUrl.isNotBlank() else xtreamUrl.isNotBlank())
+                    listOf(Playlist("iptv", "IPTV", iptvSource, xtreamUrl, xtreamUser, xtreamPass, m3uUrl)) else emptyList()
+            return runCatching { JSONArray(raw).let { a -> (0 until a.length()).map { Playlist.from(a.getJSONObject(it)) } } }.getOrDefault(emptyList())
+        }
+        set(v) = sp.edit().putString("playlists", JSONArray(v.map { it.toJson() }).toString()).apply()
+
     /** Where the app connects: the server – or, standalone, the small one inside the app. */
     val connectionUrl get() = if (standalone) app.couchmate.standalone.Standalone.URL else serverUrl
     val connectionPin get() = if (standalone) app.couchmate.standalone.Standalone.PIN else pin
 
     val isConfigured get() = name.isNotBlank() && (if (standalone) true else serverUrl.isNotBlank())
+}
+
+/** One IPTV playlist in standalone mode: Xtream codes or an M3U address, with a name of its own. */
+data class Playlist(
+    val id: String,
+    val name: String,
+    val source: String,
+    val xtreamUrl: String = "",
+    val user: String = "",
+    val pass: String = "",
+    val m3uUrl: String = "",
+    val enabled: Boolean = true,
+) {
+    fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("source", source).put("xtreamUrl", xtreamUrl)
+        .put("user", user).put("pass", pass).put("m3uUrl", m3uUrl).put("enabled", enabled)
+
+    /** What the plugin reads as its settings. */
+    fun pluginSettings(): String = JSONObject().put("source", source).put("xtreamUrl", xtreamUrl).put("user", user).put("pass", pass)
+        .put("m3uUrl", m3uUrl).toString()
+
+    companion object {
+        fun from(o: JSONObject) = Playlist(
+            o.optString("id"), o.optString("name"), o.optString("source", "xtream"), o.optString("xtreamUrl"),
+            o.optString("user"), o.optString("pass"), o.optString("m3uUrl"), o.optBoolean("enabled", true),
+        )
+        /** A new id (also the plugin's id in the app – letters, digits and dashes). */
+        fun newId(taken: Collection<String>): String {
+            var n = 2
+            while ("iptv-$n" in taken) n++
+            return "iptv-$n"
+        }
+    }
 }

@@ -1,5 +1,5 @@
-// Couchmate IPTV 1.1.2 – standalone plugin, built by build.py from views.mjs and core.js.
-var PLUGIN_VERSION = "1.1.2";
+// Couchmate IPTV 1.2.0 – standalone plugin, built by build.py from views.mjs and core.js.
+var PLUGIN_VERSION = "1.2.0";
 
 // ---- views.mjs
 // The IPTV plugin's views, built from Couchmate's building blocks (see PLUGINS.md → Views).
@@ -814,7 +814,9 @@ var plugin = {
   warmUrls() {
     if (!configured) return [];
     if (M3U) return [str(S.m3uUrl).trim()];
-    return Object.keys(KINDS).map((k) => `${XT.url}/player_api.php?${qs(Object.assign({ username: XT.user, password: XT.pass }, { action: KINDS[k].items }))}`);
+    // The groups and the whole lists of live TV, films and series – everything the menus open with.
+    const url = (action) => `${XT.url}/player_api.php?${qs(Object.assign({ username: XT.user, password: XT.pass }, { action }))}`;
+    return Object.keys(KINDS).flatMap((k) => [url(KINDS[k].cats), url(KINDS[k].items)]);
   },
 
   menu() {

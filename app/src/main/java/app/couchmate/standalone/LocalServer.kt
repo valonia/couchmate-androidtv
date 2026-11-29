@@ -16,10 +16,13 @@ import kotlin.concurrent.timer
  * server, so the rest of the app works unchanged – it simply connects to 127.0.0.1. Plays from one plugin (the
  * standalone IPTV plugin in [PluginRuntime]); keeps the favourites and history in the app's own files.
  */
-class LocalServer(port: Int, private val pin: String, private val plugin: PluginRuntime, dir: File) : NanoWSD("127.0.0.1", port) {
-    private val pluginId = "iptv"
+class LocalServer(port: Int, private val pin: String, private val sources: () -> List<Standalone.Source>, dir: File) : NanoWSD("127.0.0.1", port) {
     private val store = LocalStore(dir)
-    private val room = LocalRoom(store, plugin, pluginId)
+    /** The plugin running a playlist (its id is the plugin id the app sees). */
+    private fun runtime(id: String): PluginRuntime =
+        sources().firstOrNull { it.playlist.id == id }?.runtime ?: throw Exception(app.couchmate.I18n.lookup("This playlist is turned off"))
+    private fun defaultPlugin(): String = sources().firstOrNull()?.playlist?.id ?: "iptv"
+    private val room = LocalRoom(store, ::runtime, ::defaultPlugin)
 
     // ------------------------------------------------------------------ WebSocket: the room
 
@@ -53,10 +56,10 @@ class LocalServer(port: Int, private val pin: String, private val plugin: Plugin
             p == "/api/auth" -> json(JSONObject().put("ok", true).put("name", "Couchmate"))
             p == "/api/menu" -> json(menu())
             p.startsWith("/api/view/").also { m = Regex("^/api/view/([a-z0-9_-]+)/([A-Za-z0-9_-]+)$").find(p) } && m != null ->
-                json(localize(plugin.call("view", JSONArray().put(m!!.groupValues[2]).put(JSONObject(params)))) ?: JSONObject())
+                json(localize(runtime(m!!.groupValues[1]).call("view", JSONArray().put(m!!.groupValues[2]).put(JSONObject(params)))) ?: JSONObject())
             p.startsWith("/api/data/").also { m = Regex("^/api/data/([a-z0-9_-]+)/([A-Za-z0-9_-]+)$").find(p) } && m != null ->
                 // Lists (a group can hold thousands of films) carry no texts to translate – not copied again.
-                data(m!!.groupValues[2], params).let { d -> json(if (m!!.groupValues[2] in LISTS) d else localize(d) ?: JSONObject.NULL) }
+                data(m!!.groupValues[1], m!!.groupValues[2], params).let { d -> json(if (m!!.groupValues[2] in LISTS) d else localize(d) ?: JSONObject.NULL) }
             p == "/api/search" -> json(localize(search(q["q"] ?: "")) ?: JSONArray())
             p == "/api/history" -> json(store.history)
             p == "/api/favorites" -> json(store.favorites)
@@ -74,20 +77,25 @@ class LocalServer(port: Int, private val pin: String, private val plugin: Plugin
         val out = JSONArray()
         out.put(JSONObject().put("core", "favorites").put("plugin", JSONObject.NULL).put("id", "favorites").put("title", app.couchmate.I18n.lookup("Favorites")))
         out.put(JSONObject().put("core", "history").put("plugin", JSONObject.NULL).put("id", "history").put("title", app.couchmate.I18n.lookup("History")))
-        val entries = runCatching { plugin.call("menu") as? JSONArray }.getOrNull() ?: JSONArray()
-        for (i in 0 until entries.length()) {
-            val e = entries.optJSONObject(i) ?: continue
-            out.put(JSONObject().put("plugin", pluginId).put("id", e.optString("id")).put("title", text(e.opt("title"))).put("icon", e.opt("icon") ?: JSONObject.NULL))
+        // Each playlist has rows of its own – named after it when there is more than one.
+        val all = sources()
+        for (src in all) {
+            val entries = runCatching { src.runtime.call("menu") as? JSONArray }.getOrNull() ?: JSONArray()
+            for (i in 0 until entries.length()) {
+                val e = entries.optJSONObject(i) ?: continue
+                val title = text(e.opt("title")).let { if (all.size > 1) "${src.playlist.name} · $it" else it }
+                out.put(JSONObject().put("plugin", src.playlist.id).put("id", e.optString("id")).put("title", title).put("icon", e.opt("icon") ?: JSONObject.NULL))
+            }
         }
         return out
     }
 
     /** The same shapes the real server gives for the names the apps know. */
-    private fun data(name: String, params: Map<String, String>): Any {
-        val d = plugin.call("data", JSONArray().put(name).put(JSONObject(params)))
+    private fun data(plugin: String, name: String, params: Map<String, String>): Any {
+        val d = runtime(plugin).call("data", JSONArray().put(name).put(JSONObject(params)))
         return when (name) {
-            "group" -> JSONObject().put("message", JSONObject.NULL).put("items", withPlugin((d as? JSONObject)?.optJSONArray("items") ?: d as? JSONArray ?: JSONArray()))
-            "channels" -> withPlugin(d as? JSONArray ?: JSONArray())
+            "group" -> JSONObject().put("message", JSONObject.NULL).put("items", withPlugin((d as? JSONObject)?.optJSONArray("items") ?: d as? JSONArray ?: JSONArray(), plugin))
+            "channels" -> withPlugin(d as? JSONArray ?: JSONArray(), plugin)
             "guide" -> d as? JSONArray ?: JSONArray()
             "epg" -> d as? JSONObject ?: JSONObject()
             else -> d ?: JSONObject.NULL
@@ -96,19 +104,23 @@ class LocalServer(port: Int, private val pin: String, private val plugin: Plugin
 
     private fun search(query: String): JSONArray {
         if (query.trim().length < 2) return JSONArray()
-        val r = plugin.call("search", JSONArray().put(query)) as? JSONObject ?: return JSONArray()
-        val sections = JSONArray()
-        val list = r.optJSONArray("sections") ?: JSONArray()
-        for (i in 0 until list.length()) {
-            val sec = list.getJSONObject(i)
-            val items = withPlugin(sec.optJSONArray("items") ?: JSONArray())
-            if (items.length() > 0) sections.put(JSONObject().put("id", sec.optString("id")).put("title", sec.opt("title")).put("style", sec.optString("style", "landscape")).put("items", items))
+        val out = JSONArray()
+        for (src in sources()) {
+            val r = runCatching { src.runtime.call("search", JSONArray().put(query)) as? JSONObject }.getOrNull() ?: continue
+            val sections = JSONArray()
+            val list = r.optJSONArray("sections") ?: JSONArray()
+            for (i in 0 until list.length()) {
+                val sec = list.getJSONObject(i)
+                val items = withPlugin(sec.optJSONArray("items") ?: JSONArray(), src.playlist.id)
+                if (items.length() > 0) sections.put(JSONObject().put("id", sec.optString("id")).put("title", sec.opt("title")).put("style", sec.optString("style", "landscape")).put("items", items))
+            }
+            if (sections.length() > 0) out.put(JSONObject().put("plugin", src.playlist.id).put("name", src.playlist.name).put("sections", sections))
         }
-        return if (sections.length() == 0) JSONArray() else JSONArray().put(JSONObject().put("plugin", pluginId).put("name", "IPTV").put("sections", sections))
+        return out
     }
 
-    private fun withPlugin(a: JSONArray): JSONArray {
-        for (i in 0 until a.length()) a.optJSONObject(i)?.let { if (!it.has("plugin")) it.put("plugin", pluginId) }
+    private fun withPlugin(a: JSONArray, plugin: String): JSONArray {
+        for (i in 0 until a.length()) a.optJSONObject(i)?.let { if (!it.has("plugin")) it.put("plugin", plugin) }
         return a
     }
 
@@ -118,7 +130,7 @@ class LocalServer(port: Int, private val pin: String, private val plugin: Plugin
     fun shutdown() { room.close(); stop() }
 
     /** For the plugin (host.watched). */
-    fun watched(ids: JSONArray): JSONObject = room.watched(ids)
+    fun watched(plugin: String, ids: JSONArray): JSONObject = room.watched(plugin, ids)
 
     companion object { private const val TAG = "CouchmateLocal" }
 }
@@ -163,7 +175,7 @@ class LocalStore(private val dir: File) {
 // ---------------------------------------------------------------------- the room
 
 /** One room for the TVs connected to this app (usually just this one): what plays, paused or not, and where. */
-class LocalRoom(private val store: LocalStore, private val plugin: PluginRuntime, private val pluginId: String) {
+class LocalRoom(private val store: LocalStore, private val runtimeOf: (String) -> PluginRuntime, private val defaultPlugin: () -> String) {
     private class Client(val ws: NanoWSD.WebSocket) { var name: String? = null; var watching = false; var readyVersion = -1 }
 
     private val clients = CopyOnWriteArrayList<Client>()
@@ -245,7 +257,7 @@ class LocalRoom(private val store: LocalStore, private val plugin: PluginRuntime
     }
 
     /** For the plugin (host.watched): how far the room got in these items. */
-    fun watched(ids: JSONArray): JSONObject {
+    fun watched(pluginId: String, ids: JSONArray): JSONObject {
         val out = JSONObject()
         val want = (0 until ids.length()).map { ids.optString(it) }.toSet()
         for (i in 0 until store.history.length()) {
@@ -302,8 +314,8 @@ class LocalRoom(private val store: LocalStore, private val plugin: PluginRuntime
             .put("upNextBefore", 0)
     }
 
-    private fun load(c: Client, id: String, position: Double, meta: JSONObject) {
-        val r = plugin.call("resolve", JSONArray().put(id)) as? JSONObject ?: throw Exception("Nothing to play")
+    private fun load(c: Client, pluginId: String, id: String, position: Double, meta: JSONObject) {
+        val r = runtimeOf(pluginId).call("resolve", JSONArray().put(id)) as? JSONObject ?: throw Exception("Nothing to play")
         val url = r.optString("url")
         if (!Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(url)) throw Exception("The plugin gave no stream")
         val live = if (r.has("live")) r.optBoolean("live") else meta.optBoolean("live")
@@ -348,9 +360,10 @@ class LocalRoom(private val store: LocalStore, private val plugin: PluginRuntime
                 val id = msg.optString("id")
                 val pos = msg.optDouble("position", 0.0)
                 val meta = msg.optJSONObject("meta") ?: JSONObject()
+                val plugin = msg.optString("plugin").ifEmpty { defaultPlugin() }
                 // Asking the plugin takes a moment – not while holding the room.
                 Thread {
-                    runCatching { load(c, id, pos, meta) }.onFailure { e -> send(c, JSONObject().put("type", "error").put("text", e.message ?: "Error")) }
+                    runCatching { load(c, plugin, id, pos, meta) }.onFailure { e -> send(c, JSONObject().put("type", "error").put("text", e.message ?: "Error")) }
                 }.start()
             }
             "toggle" -> if (media() != null) { if (state.optBoolean("paused") && !state.optBoolean("waiting")) play(c.name) else pause(c.name) }
@@ -384,7 +397,7 @@ class LocalRoom(private val store: LocalStore, private val plugin: PluginRuntime
     }
 
     private fun addFavorite(c: Client, it: JSONObject) {
-        val p = it.optString("plugin").ifEmpty { pluginId }
+        val p = it.optString("plugin").ifEmpty { defaultPlugin() }
         val id = it.optString("id").ifEmpty { return }
         val key = "$p:$id"
         val i = store.find(store.favorites, key)

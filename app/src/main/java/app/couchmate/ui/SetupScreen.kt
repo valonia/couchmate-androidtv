@@ -3,6 +3,11 @@
 package app.couchmate.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -146,11 +151,30 @@ private fun SettingsForm(
     LaunchedEffect(mode) { onMode(mode) }
     var server by remember { mutableStateOf(prefs.serverUrl) }
     var pin by remember { mutableStateOf(prefs.pin) }
-    var source by remember { mutableStateOf(prefs.iptvSource) }
-    var xtreamUrl by remember { mutableStateOf(prefs.xtreamUrl) }
-    var xtreamUser by remember { mutableStateOf(prefs.xtreamUser) }
-    var xtreamPass by remember { mutableStateOf(prefs.xtreamPass) }
-    var m3uUrl by remember { mutableStateOf(prefs.m3uUrl) }
+    // Standalone: the playlists (saved as soon as one is added, changed, turned on/off or removed).
+    var playlists by remember { mutableStateOf(prefs.playlists) }
+    var playlistsChanged by remember { mutableStateOf(false) }
+    // The playlist being added ("") or changed (its id) – null: none – and its fields.
+    var editId by remember { mutableStateOf<String?>(null) }
+    var eName by remember { mutableStateOf("") }
+    var source by remember { mutableStateOf("xtream") }
+    var xtreamUrl by remember { mutableStateOf("") }
+    var xtreamUser by remember { mutableStateOf("") }
+    var xtreamPass by remember { mutableStateOf("") }
+    var m3uUrl by remember { mutableStateOf("") }
+    var confirmRemove by remember { mutableStateOf<String?>(null) }
+    // While a playlist loads nothing else can be done – this is what the cover over everything says.
+    var loading by remember { mutableStateOf<String?>(null) }
+    val loadingFocus = remember { FocusRequester() }
+    // The button pressed disappears (the editor opens, a card is removed) – focus is put back by hand.
+    val nameFocus = remember { FocusRequester() }
+    val addFocus = remember { FocusRequester() }
+    var refocus by remember { mutableStateOf(0) }
+    LaunchedEffect(refocus) {
+        if (refocus == 0) return@LaunchedEffect
+        delay(80)
+        runCatching { if (editId != null) nameFocus.requestFocus() else addFocus.requestFocus() }
+    }
     val standalone = mode == "standalone"
     var name by remember { mutableStateOf(prefs.name) }
     var language by remember { mutableStateOf(prefs.language) }
@@ -163,15 +187,45 @@ private fun SettingsForm(
     // Start on "Save" if everything is filled in (so the keyboard does not pop up), otherwise on the server address.
     LaunchedEffect(Unit) { delay(120); runCatching { firstFocus.requestFocus() } }
 
-    fun saveStandalone() {
-        val changed = !prefs.standalone || source != prefs.iptvSource || xtreamUrl.trim() != prefs.xtreamUrl || xtreamUser.trim() != prefs.xtreamUser ||
-            xtreamPass.trim() != prefs.xtreamPass || m3uUrl.trim() != prefs.m3uUrl || name.trim() != prefs.name
-        if (!changed && prefs.isConfigured) { onSaved(false); return }
+    fun persist(list: List<app.couchmate.Playlist>) {
+        playlists = list
+        prefs.playlists = list
+        playlistsChanged = true
+    }
+
+    /** Loads a playlist's whole catalogue while the cover keeps everything else out of reach. */
+    fun loadPlaylist(p: app.couchmate.Playlist, force: Boolean) {
+        status = null
+        loading = tr("Loading {name}…", "name" to p.name)
+        scope.launch {
+            val problem = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                app.couchmate.standalone.Standalone.load(context, prefs, p.id, force) { done, total ->
+                    loading = if (total > 0) tr("Loading {name}… {done} of {total}", "name" to p.name, "done" to done, "total" to total)
+                        else tr("Loading {name}…", "name" to p.name)
+                }
+            }
+            loading = null
+            if (problem != null) status = tr("Could not load {name}: {message}", "name" to p.name, "message" to problem)
+        }
+    }
+
+    fun editPlaylist(p: app.couchmate.Playlist?) {
+        editId = p?.id ?: ""
+        eName = p?.name ?: ""
+        source = p?.source ?: "xtream"
+        xtreamUrl = p?.xtreamUrl ?: ""; xtreamUser = p?.user ?: ""; xtreamPass = p?.pass ?: ""
+        m3uUrl = p?.m3uUrl ?: ""
+        status = null
+        refocus++
+    }
+
+    /** Saves the playlist being edited (Xtream: the login is checked first), then loads it. */
+    fun savePlaylist() {
+        val id = editId ?: return
         testing = true
         status = null
         scope.launch {
             try {
-                // Xtream: check the login with the provider before saving (M3U is read when it is used).
                 if (source == "xtream") kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     val base = xtreamUrl.trim().trimEnd('/').let { if (Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(it)) it else "http://$it" }
                     val enc = { v: String -> java.net.URLEncoder.encode(v.trim(), "UTF-8") }
@@ -181,20 +235,49 @@ private fun SettingsForm(
                         if (!r.isSuccessful || o?.optJSONObject("user_info")?.optInt("auth", 0) != 1) throw Exception(tr("The provider did not accept the username or password"))
                     }
                 }
-                prefs.mode = "standalone"
-                prefs.iptvSource = source
-                prefs.xtreamUrl = xtreamUrl.trim()
-                prefs.xtreamUser = xtreamUser.trim()
-                prefs.xtreamPass = xtreamPass.trim()
-                prefs.m3uUrl = m3uUrl.trim()
-                prefs.name = name.trim()
-                onSaved(true)
+                val old = playlists.firstOrNull { it.id == id }
+                // The first playlist is "iptv" (favourites and history from before keep working).
+                val newId = if (playlists.isEmpty()) "iptv" else app.couchmate.Playlist.newId(playlists.map { it.id } + "iptv")
+                val p = app.couchmate.Playlist(
+                    id = old?.id ?: newId,
+                    name = eName.trim(), source = source,
+                    xtreamUrl = if (source == "xtream") xtreamUrl.trim() else "", user = if (source == "xtream") xtreamUser.trim() else "",
+                    pass = if (source == "xtream") xtreamPass.trim() else "", m3uUrl = if (source == "m3u") m3uUrl.trim() else "",
+                    enabled = old?.enabled ?: true,
+                )
+                persist(if (old != null) playlists.map { if (it.id == id) p else it } else playlists + p)
+                editId = null
+                refocus++
+                if (p.enabled && (old == null || old.pluginSettings() != p.pluginSettings())) loadPlaylist(p, force = true)
             } catch (e: Exception) {
                 status = tr("Could not connect: {message}", "message" to e.message)
             } finally {
                 testing = false
             }
         }
+    }
+
+    fun togglePlaylist(p: app.couchmate.Playlist) {
+        val q = p.copy(enabled = !p.enabled)
+        persist(playlists.map { if (it.id == p.id) q else it })
+        if (q.enabled) loadPlaylist(q, force = false)
+        else scope.launch(kotlinx.coroutines.Dispatchers.IO) { app.couchmate.standalone.Standalone.ensure(context, prefs) }
+    }
+
+    fun removePlaylist(p: app.couchmate.Playlist) {
+        if (confirmRemove != p.id) { confirmRemove = p.id; return }
+        confirmRemove = null
+        persist(playlists.filter { it.id != p.id })
+        refocus++
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) { app.couchmate.standalone.Standalone.ensure(context, prefs) }
+    }
+
+    fun saveStandalone() {
+        val changed = !prefs.standalone || playlistsChanged || name.trim() != prefs.name
+        if (!changed && prefs.isConfigured) { onSaved(false); return }
+        prefs.mode = "standalone"
+        prefs.name = name.trim()
+        onSaved(true)
     }
 
     fun save() {
@@ -223,8 +306,13 @@ private fun SettingsForm(
         }
     }
 
+    // Back does nothing while a playlist loads.
+    BackHandler(enabled = loading != null) {}
+    LaunchedEffect(loading != null) { if (loading != null) { delay(50); runCatching { loadingFocus.requestFocus() } } }
+
+    androidx.compose.foundation.layout.Box(modifier) {
     Column(
-        modifier.verticalScroll(rememberScrollState()).padding(horizontal = 36.dp, vertical = 30.dp),
+        Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 36.dp, vertical = 30.dp),
         verticalArrangement = Arrangement.spacedBy(28.dp),
     ) {
         if (title != null) Text(title, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Palette.Text)
@@ -275,21 +363,47 @@ private fun SettingsForm(
         }
 
         if (standalone) SettingsSection(
-            tr("IPTV"),
-            tr("Your IPTV provider: Xtream codes (server, username and password) or an M3U playlist. Only add a provider you have the right to use."),
+            tr("Playlists"),
+            tr("Your IPTV providers: Xtream codes (server, username and password) or an M3U playlist. Each one gets rows of its own in the menu. Only add a provider you have the right to use."),
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Pill("Xtream", selected = source == "xtream", onClick = { source = "xtream" })
-                Pill("M3U", selected = source == "m3u", onClick = { source = "m3u" })
-            }
-            if (source == "xtream") {
-                Field(tr("Server address"), xtreamUrl, tr("e.g. http://provider.com:8080"), KeyboardType.Uri, Modifier.fillMaxWidth()) { xtreamUrl = it }
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Field(tr("Username"), xtreamUser, "", KeyboardType.Text, Modifier.weight(1f)) { xtreamUser = it }
-                    Field(tr("Password"), xtreamPass, "••••", KeyboardType.Password, Modifier.weight(1f), password = true) { xtreamPass = it }
+            if (editId != null) {
+                Field(tr("Name"), eName, tr("e.g. My provider"), KeyboardType.Text, Modifier.fillMaxWidth(0.6f).focusRequester(nameFocus)) { eName = it }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Pill("Xtream", selected = source == "xtream", onClick = { source = "xtream" })
+                    Pill("M3U", selected = source == "m3u", onClick = { source = "m3u" })
+                }
+                if (source == "xtream") {
+                    Field(tr("Server address"), xtreamUrl, tr("e.g. http://provider.com:8080"), KeyboardType.Uri, Modifier.fillMaxWidth()) { xtreamUrl = it }
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Field(tr("Username"), xtreamUser, "", KeyboardType.Text, Modifier.weight(1f)) { xtreamUser = it }
+                        Field(tr("Password"), xtreamPass, "••••", KeyboardType.Password, Modifier.weight(1f), password = true) { xtreamPass = it }
+                    }
+                } else {
+                    Field(tr("Playlist address (M3U)"), m3uUrl, tr("e.g. http://provider.com/get.php?…"), KeyboardType.Uri, Modifier.fillMaxWidth()) { m3uUrl = it }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ActionButton(
+                        text = if (testing) tr("Connecting…") else tr("Save playlist"), primary = true,
+                        enabled = !testing && eName.isNotBlank() &&
+                            (if (source == "xtream") xtreamUrl.isNotBlank() && xtreamUser.isNotBlank() && xtreamPass.isNotBlank() else m3uUrl.isNotBlank()),
+                        onClick = { savePlaylist() },
+                    )
+                    ActionButton(tr("Cancel"), primary = false, onClick = { editId = null; status = null; refocus++ })
                 }
             } else {
-                Field(tr("Playlist address (M3U)"), m3uUrl, tr("e.g. http://provider.com/get.php?…"), KeyboardType.Uri, Modifier.fillMaxWidth()) { m3uUrl = it }
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    playlists.forEach { p ->
+                        PlaylistCard(
+                            p,
+                            confirmingRemove = confirmRemove == p.id,
+                            onToggle = { togglePlaylist(p) },
+                            onUpdate = { loadPlaylist(p, force = true) },
+                            onEdit = { editPlaylist(p) },
+                            onRemove = { removePlaylist(p) },
+                        )
+                    }
+                    AddPlaylistCard(Modifier.focusRequester(addFocus), onClick = { editPlaylist(null) })
+                }
             }
         }
 
@@ -298,14 +412,133 @@ private fun SettingsForm(
                 ActionButton(
                     text = if (testing) tr("Connecting…") else if (prefs.isConfigured) tr("Save") else if (standalone) tr("Start") else tr("Connect"),
                     primary = true,
-                    enabled = !testing && name.isNotBlank() && (if (!standalone) server.isNotBlank()
-                        else if (source == "xtream") xtreamUrl.isNotBlank() && xtreamUser.isNotBlank() && xtreamPass.isNotBlank() else m3uUrl.isNotBlank()),
+                    enabled = !testing && name.isNotBlank() && (if (!standalone) server.isNotBlank() else playlists.isNotEmpty() && editId == null),
                     onClick = { save() },
                     modifier = if (prefs.isConfigured) Modifier.focusRequester(firstFocus) else Modifier,
                 )
-                onCancel?.let { ActionButton(tr("Cancel"), primary = false, onClick = it) }
+                // Playlists are saved at once – closing still has to show what changed.
+                onCancel?.let { ActionButton(tr("Cancel"), primary = false, onClick = { if (playlistsChanged) onSaved(true) else it() }) }
             }
             status?.let { Text(it, color = Color(0xFFFF8A80), fontSize = 15.sp) }
+        }
+    }
+    loading?.let { text ->
+        // Covers everything and takes every key until the playlist has loaded.
+        androidx.compose.foundation.layout.Box(
+            Modifier.matchParentSize().background(Palette.Panel.copy(alpha = 0.97f))
+                .focusRequester(loadingFocus).focusable()
+                .onPreviewKeyEvent { true },
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text(text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Palette.Text)
+                Text(tr("The whole playlist is fetched once – after that it opens at once."), fontSize = 14.sp, color = Palette.Faint)
+            }
+        }
+    }
+    }
+}
+
+/** One playlist: its kind, name and state – a switch to turn it on or off, and round buttons to update, change or remove it. */
+@Composable
+private fun PlaylistCard(
+    p: app.couchmate.Playlist,
+    confirmingRemove: Boolean,
+    onToggle: () -> Unit,
+    onUpdate: () -> Unit,
+    onEdit: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().background(Palette.PanelHi, RoundedCornerShape(16.dp))
+            .border(1.dp, Palette.Line, RoundedCornerShape(16.dp)).padding(horizontal = 18.dp, vertical = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // The kind as a small tile: blue when on, grey when off.
+        androidx.compose.foundation.layout.Box(
+            Modifier.size(52.dp).background(if (p.enabled) Palette.AccentSoft else Palette.Line, RoundedCornerShape(12.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(if (p.source == "m3u") "M3U" else "XC", fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                color = if (p.enabled) Palette.Accent else Palette.Faint)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(p.name, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = if (p.enabled) Palette.Text else Palette.Dim, maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.foundation.layout.Box(Modifier.size(8.dp).background(if (p.enabled) Color(0xFF3FB950) else Palette.Faint, RoundedCornerShape(50)))
+                Text((if (p.source == "m3u") "M3U" else "Xtream") + "  ·  " + (if (p.enabled) tr("On") else tr("Off")), fontSize = 13.sp, color = Palette.Faint)
+            }
+        }
+        ToggleSwitch(p.enabled, onToggle)
+        if (p.enabled) RoundIconButton(androidx.compose.material.icons.Icons.Filled.Refresh, tr("Update"), onUpdate)
+        RoundIconButton(androidx.compose.material.icons.Icons.Filled.Edit, tr("Edit"), onEdit)
+        if (confirmingRemove) {
+            // A second press removes it – the button says so.
+            Surface(
+                onClick = onRemove,
+                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
+                scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
+                colors = ClickableSurfaceDefaults.colors(containerColor = Palette.Live, contentColor = Color.White,
+                    focusedContainerColor = Color(0xFFFF6B6F), focusedContentColor = Color.White),
+            ) {
+                Text(tr("Remove? Press again"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp))
+            }
+        } else RoundIconButton(androidx.compose.material.icons.Icons.Filled.Delete, tr("Remove"), onRemove)
+    }
+}
+
+/** An on/off switch for the remote: a track with a knob, white ring when focused. */
+@Composable
+private fun ToggleSwitch(on: Boolean, onClick: () -> Unit) {
+    val knob by androidx.compose.animation.core.animateDpAsState(if (on) 22.dp else 0.dp, label = "knob")
+    Surface(
+        onClick = onClick,
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
+        border = ClickableSurfaceDefaults.border(focusedBorder = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(2.dp, Color.White))),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = if (on) Palette.Accent else Palette.Line, focusedContainerColor = if (on) Palette.Accent else Color(0x33FFFFFF),
+        ),
+    ) {
+        androidx.compose.foundation.layout.Box(Modifier.size(width = 52.dp, height = 30.dp).padding(4.dp)) {
+            androidx.compose.foundation.layout.Box(Modifier.padding(start = knob).size(22.dp).background(Color.White, RoundedCornerShape(50)))
+        }
+    }
+}
+
+/** A round button with an icon; white when focused. */
+@Composable
+private fun RoundIconButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f),
+        colors = ClickableSurfaceDefaults.colors(containerColor = Palette.Line, contentColor = Palette.Dim,
+            focusedContainerColor = Color.White, focusedContentColor = Color.Black),
+    ) {
+        androidx.compose.foundation.layout.Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+            androidx.tv.material3.Icon(icon, contentDescription = label, modifier = Modifier.size(22.dp))
+        }
+    }
+}
+
+/** "Add playlist" as a card of its own, below the others. */
+@Composable
+private fun AddPlaylistCard(modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(16.dp)),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
+        border = ClickableSurfaceDefaults.border(border = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(1.dp, Color(0x33FFFFFF)), shape = RoundedCornerShape(16.dp))),
+        colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, contentColor = Palette.Dim,
+            focusedContainerColor = Color.White, focusedContentColor = Color.Black),
+    ) {
+        Row(Modifier.padding(horizontal = 18.dp, vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            androidx.tv.material3.Icon(androidx.compose.material.icons.Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(24.dp))
+            Text(tr("Add playlist"), fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }

@@ -98,13 +98,15 @@ class PluginRuntime(
     }
 
     /**
-     * Fetches the whole catalogue beside the plugin the first time (nothing kept yet), so its first look at it is
-     * quick; later starts have it kept already and refresh it when the plugin asks.
+     * Loads the whole catalogue into the kept files, one list at a time (a small TV's memory) – [force] fetches again
+     * even what is kept. [progress] gets (done, total). Returns the problems (empty when all went well).
      */
-    fun prefetch(urls: List<String>) {
-        // One at a time: three catalogues side by side were too much for a small TV's memory.
-        urls.filter { !cacheFile(it).exists() }.map { u -> pool.submit { synchronized(prefetchLock) { saveToCache(u) } } }
-            .forEach { runCatching { it.get(180, TimeUnit.SECONDS) } }
+    fun load(urls: List<String>, force: Boolean, progress: (Int, Int) -> Unit = { _, _ -> }): List<String> = synchronized(prefetchLock) {
+        val todo = if (force) urls else urls.filter { !cacheFile(it).exists() }
+        val problems = mutableListOf<String>()
+        todo.forEachIndexed { i, u -> progress(i, todo.size); saveToCache(u)?.let { problems += it.removePrefix(ERR) } }
+        progress(todo.size, todo.size)
+        problems
     }
 
     private val host = object : JsHost {
