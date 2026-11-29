@@ -3,6 +3,9 @@
 package app.couchmate.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -344,20 +347,15 @@ private fun SettingsForm(
         }
 
         SettingsSection(tr("Language"), tr("Menus and buttons in the TV's language. Applies only on this TV.")) {
-            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                val system = java.util.Locale.getDefault().let { it.getDisplayLanguage(it).replaceFirstChar { c -> c.uppercase(it) } }
-                // The TV's language, English, and every language the app carries – each named in its own language.
-                (listOf("auto" to tr("Same as the TV ({language})", "language" to system), "en" to "English") +
-                    I18n.bundled.map { code -> code to java.util.Locale(code).let { it.getDisplayLanguage(it).replaceFirstChar { c -> c.uppercase(it) } } }
-                ).forEach { (code, label) ->
-                    Pill(label, selected = language == code, onClick = {
-                        language = code
-                        prefs.language = code
-                        I18n.configure(context, code)
-                        onLanguage()
-                    })
-                }
+            val system = java.util.Locale.getDefault().let { it.getDisplayLanguage(it).replaceFirstChar { c -> c.uppercase(it) } }
+            // The TV's language, English, and every language the app carries – each named in its own language.
+            val languages = listOf(SelectOption("auto", tr("Same as the TV ({language})", "language" to system)), SelectOption("en", "English")) +
+                I18n.bundled.map { code -> SelectOption(code, java.util.Locale(code).let { it.getDisplayLanguage(it).replaceFirstChar { c -> c.uppercase(it) } }) }
+            SelectField(languages, language, Modifier.fillMaxWidth(0.6f)) { code ->
+                language = code
+                prefs.language = code
+                I18n.configure(context, code)
+                onLanguage()
             }
         }
 
@@ -367,10 +365,13 @@ private fun SettingsForm(
             if (standalone) tr("Watch your IPTV provider on this TV – no server needed.")
             else tr("Connect to a {app} server and watch together with others, perfectly in sync.", "app" to APP_NAME),
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Pill(tr("Standalone"), selected = standalone, onClick = { mode = "standalone" })
-                Pill(tr("Server"), selected = !standalone, onClick = { mode = "server" })
-            }
+            SelectField(
+                listOf(
+                    SelectOption("standalone", tr("Standalone"), tr("Watch your IPTV provider on this TV – no server needed.")),
+                    SelectOption("server", tr("Server"), tr("Connect to a {app} server and watch together with others, perfectly in sync.", "app" to APP_NAME)),
+                ),
+                mode, Modifier.fillMaxWidth(0.6f),
+            ) { mode = it }
         }
 
         if (!standalone) SettingsSection(
@@ -560,6 +561,78 @@ private fun AddPlaylistCard(modifier: Modifier = Modifier, onClick: () -> Unit) 
         Row(Modifier.padding(horizontal = 18.dp, vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
             androidx.tv.material3.Icon(androidx.compose.material.icons.Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(24.dp))
             Text(tr("Add playlist"), fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+/** One choice in a [SelectField]: its value, name and (optionally) a line explaining it. */
+private data class SelectOption(val value: String, val label: String, val description: String? = null)
+
+/**
+ * A drop-down for the remote: a box showing the choice with an arrow; OK folds the list out below it (focus on the
+ * current choice), OK on another picks it and folds it back. Back folds it without changing anything.
+ */
+@Composable
+private fun SelectField(options: List<SelectOption>, selected: String, modifier: Modifier = Modifier, onSelect: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val fieldFocus = remember { FocusRequester() }
+    val currentFocus = remember { FocusRequester() }
+    var wasOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(open) {
+        delay(60)
+        if (open) { wasOpen = true; runCatching { currentFocus.requestFocus() } }
+        else if (wasOpen) runCatching { fieldFocus.requestFocus() }
+    }
+    BackHandler(enabled = open) { open = false }
+    val current = options.firstOrNull { it.value == selected } ?: options.first()
+    val shape = RoundedCornerShape(12.dp)
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Surface(
+            onClick = { open = !open },
+            modifier = Modifier.fillMaxWidth().focusRequester(fieldFocus),
+            shape = ClickableSurfaceDefaults.shape(shape),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
+            border = ClickableSurfaceDefaults.border(
+                border = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(1.dp, Palette.Line), shape = shape),
+                focusedBorder = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(2.dp, Color.White), shape = shape),
+            ),
+            colors = ClickableSurfaceDefaults.colors(containerColor = Palette.Bg, contentColor = Palette.Text,
+                focusedContainerColor = Palette.PanelHi, focusedContentColor = Palette.Text),
+        ) {
+            Row(Modifier.padding(start = 18.dp, end = 12.dp, top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(current.label, fontSize = 17.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f), maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 180f else 0f, label = "arrow")
+                androidx.tv.material3.Icon(androidx.compose.material.icons.Icons.Filled.ArrowDropDown, contentDescription = null,
+                    tint = Palette.Dim, modifier = Modifier.size(28.dp).graphicsLayer { rotationZ = turn })
+            }
+        }
+        androidx.compose.animation.AnimatedVisibility(open, enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
+            exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut()) {
+            Column(
+                Modifier.fillMaxWidth().background(Palette.PanelHi, shape).border(1.dp, Palette.Line, shape).padding(6.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                options.forEach { o ->
+                    val isCurrent = o.value == current.value
+                    Surface(
+                        onClick = { open = false; if (!isCurrent) onSelect(o.value) },
+                        modifier = Modifier.fillMaxWidth().then(if (isCurrent) Modifier.focusRequester(currentFocus) else Modifier),
+                        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(9.dp)),
+                        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+                        colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, contentColor = if (isCurrent) Palette.Text else Palette.Dim,
+                            focusedContainerColor = Color.White, focusedContentColor = Color.Black),
+                    ) {
+                        Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(o.label, fontSize = 16.sp, fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal)
+                                o.description?.let { Text(it, fontSize = 13.sp, color = androidx.compose.ui.graphics.Color.Unspecified, modifier = Modifier.graphicsLayer { alpha = 0.7f }) }
+                            }
+                            if (isCurrent) androidx.tv.material3.Icon(androidx.compose.material.icons.Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                }
+            }
         }
     }
 }
