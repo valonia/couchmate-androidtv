@@ -218,7 +218,7 @@ class LocalRoom(private val store: LocalStore, private val runtimeOf: (String) -
             val f = JSONObject(store.favorites.getJSONObject(i).toString())
             val kind = f.optString("kind")
             val g = groups[kind] ?: Triple("Other", 99, "landscape")
-            list.put(f.put("group", JSONObject().put("id", kind.ifEmpty { "other" }).put("title", g.first).put("order", g.second).put("style", g.third)))
+            list.put(f.put("group", JSONObject().put("id", kind.ifEmpty { "other" }).put("title", app.couchmate.I18n.lookup(g.first)).put("order", g.second).put("style", g.third)))
         }
         return JSONObject().put("type", "favorites").put("favorites", list)
     }

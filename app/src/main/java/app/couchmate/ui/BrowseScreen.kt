@@ -82,6 +82,7 @@ fun BrowseScreen(sync: SyncClient, api: Api, prefs: app.couchmate.Prefs, overVid
     // Back in the content: to the list on the left (e.g. guide → channels → groups, posters → groups), then
     // the menu. In the menu itself the app closes (the system's normal Back).
     var railFocused by remember { mutableStateOf(false) }
+    var restarts by remember { mutableStateOf(0) }
     BackHandler(enabled = !railFocused && !showMembers && !showSettings) {
         if (!FocusTrail.back()) runCatching { firstFocus.requestFocus() }
     }
@@ -92,7 +93,8 @@ fun BrowseScreen(sync: SyncClient, api: Api, prefs: app.couchmate.Prefs, overVid
             SideNav(
                 entries = menu.orEmpty(),
                 selectedKey = selected ?: "",
-                onSelect = { selected = it },
+                // OK on the entry already open: back to its first page (e.g. from a series opened in the favourites).
+                onSelect = { if (it == selected) restarts++; selected = it },
                 newEpisodes = newEpisodes,
                 media = state?.media,
                 onOpenPlayer = onOpenPlayer,
@@ -109,6 +111,7 @@ fun BrowseScreen(sync: SyncClient, api: Api, prefs: app.couchmate.Prefs, overVid
             Box(Modifier.weight(1f).fillMaxHeight().padding(start = 20.dp, end = 24.dp, top = 22.dp, bottom = 20.dp)) {
                 val sel = selected
                 val entry = menu?.firstOrNull { it.key == sel }
+                key(restarts) {
                 // Search, Favorites and History come from a plugin (the server's built-in Home) when the server has
                 // one; otherwise the app draws them itself.
                 val searchEntry = menu?.firstOrNull { it.core == "search" && it.plugin != null }
@@ -122,6 +125,7 @@ fun BrowseScreen(sync: SyncClient, api: Api, prefs: app.couchmate.Prefs, overVid
                     menu == null && menuError != null -> Message(tr("Error: {message}", "message" to menuError), error = true)
                     menu == null -> SkeletonPage()
                     menu?.none { it.plugin != null } == true -> Message(if (app.couchmate.standalone.Standalone.active) tr("Add your IPTV provider in the settings.") else tr("Nothing to watch yet. Switch on a plugin in the admin panel on the server."))
+                }
                 }
             }
         }
