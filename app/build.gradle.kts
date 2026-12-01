@@ -1,19 +1,38 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// The upload key for Google Play – kept outside the project (never in git). COUCHMATE_SIGNING can point elsewhere.
+val playSigning = Properties().apply {
+    val f = file(System.getenv("COUCHMATE_SIGNING") ?: (System.getProperty("user.home") + "/Documents/couchmate-signing/keystore.properties"))
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+
 android {
     namespace = "app.couchmate"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "app.couchmate"
         minSdk = 23
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 2
         versionName = "2.0.0"
+    }
+
+    signingConfigs {
+        create("play") {
+            if (playSigning.isNotEmpty()) {
+                storeFile = file(playSigning.getProperty("storeFile"))
+                storePassword = playSigning.getProperty("storePassword")
+                keyAlias = playSigning.getProperty("keyAlias")
+                keyPassword = playSigning.getProperty("keyPassword")
+            }
+        }
     }
 
     buildTypes {
@@ -22,8 +41,12 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Signed with the debug key so the release APK can be sideloaded straight away.
-            signingConfig = signingConfigs.getByName("debug")
+            // For Google Play (./gradlew bundleRelease -Pplay): the upload key. Otherwise the debug key, so the release
+            // APK installs straight over the copies already on the TVs (a different key would need an uninstall).
+            signingConfig = if (project.hasProperty("play")) {
+                require(playSigning.isNotEmpty()) { "No upload key: Documents/couchmate-signing/keystore.properties is missing" }
+                signingConfigs.getByName("play")
+            } else signingConfigs.getByName("debug")
         }
     }
     compileOptions {
