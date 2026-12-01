@@ -8,3 +8,5 @@ local.properties
 *.apk
 *.keystore
 *.jks
+store/demo/img/
+store/demo/catalog.json
