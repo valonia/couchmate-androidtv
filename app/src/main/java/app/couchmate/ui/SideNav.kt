@@ -129,7 +129,7 @@ fun SideNav(
     ) {
         // Logo
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(48.dp).padding(start = 10.dp)) {
-            Image(painterResource(R.drawable.ic_launcher), contentDescription = null, modifier = Modifier.size(36.dp))
+            Image(painterResource(R.drawable.logo_mark), contentDescription = null, modifier = Modifier.size(width = 36.dp, height = 25.dp))
             Label(expanded) {
                 Row(Modifier.padding(start = 12.dp)) {
                     Text("Couch", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Palette.Text)

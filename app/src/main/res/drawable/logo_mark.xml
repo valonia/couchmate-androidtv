@@ -1,0 +1,12 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="40dp" android:height="28dp"
+    android:viewportWidth="80" android:viewportHeight="56">
+    <!-- The sofa from ic_launcher without its background square, for the menu (sits on the panel colour). -->
+    <group android:translateX="-14" android:translateY="-29">
+        <path android:fillColor="#3D7BFF" android:pathData="M30,30h40a12,12 0,0 1,12 12v14a12,12 0,0 1,-12 12h-40a12,12 0,0 1,-12 -12v-14a12,12 0,0 1,12 -12z" />
+        <path android:fillColor="#2F63D6" android:pathData="M22,52h8a8,8 0,0 1,8 8v16a8,8 0,0 1,-8 8h-8a8,8 0,0 1,-8 -8v-16a8,8 0,0 1,8 -8z" />
+        <path android:fillColor="#2F63D6" android:pathData="M78,52h8a8,8 0,0 1,8 8v16a8,8 0,0 1,-8 8h-8a8,8 0,0 1,-8 -8v-16a8,8 0,0 1,8 -8z" />
+        <path android:fillColor="#5B92FF" android:pathData="M42,66h24a6,6 0,0 1,6 6v6a6,6 0,0 1,-6 6h-24a6,6 0,0 1,-6 -6v-6a6,6 0,0 1,6 -6z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M48,38L48,56L63,47Z" />
+    </group>
+</vector>
