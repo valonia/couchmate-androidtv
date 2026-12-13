@@ -96,10 +96,11 @@ fun interface ItemOpener { fun open(item: Item) }
 /** A 16:9 card: picture with LIVE and viewers, title and subtitle (streams, videos). */
 @Composable
 fun LandscapeCard(item: Item, api: Api, playing: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, favorite: Boolean = false, onLongClick: (() -> Unit)? = null) {
+    var focused by remember { mutableStateOf(false) }
     Surface(
         onClick = onClick,
         onLongClick = onLongClick,
-        modifier = modifier.width(300.dp),
+        modifier = modifier.width(300.dp).onFocusChanged { focused = it.isFocused },
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
         colors = ClickableSurfaceDefaults.colors(
@@ -133,7 +134,7 @@ fun LandscapeCard(item: Item, api: Api, playing: Boolean, onClick: () -> Unit, m
             Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                 // Streams: the channel above the stream's title; anything else: the title above its subtitle.
                 val (top, bottom) = if (item.live && item.subtitle != null) item.subtitle to item.title else item.title to item.subtitle
-                Text(top, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(top, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = overflowWhen(focused), modifier = Modifier.scrollWhen(focused))
                 Text(bottom ?: "", fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
             }
         }
@@ -147,7 +148,8 @@ fun ChannelCard(item: Item, api: Api, favorite: Boolean = false, onLongClick: ((
         Thumb(api.abs(item.image), item.title, Modifier.width(80.dp).height(46.dp))
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(item.title, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val focused = LocalFocused.current
+            Text(item.title, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = overflowWhen(focused), modifier = Modifier.scrollWhen(focused))
             item.subtitle?.let { Text(it, fontSize = 13.sp, color = Palette.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
         if (favorite) Text("★", fontSize = 15.sp, color = Palette.Gold)

@@ -4,6 +4,8 @@ package app.couchmate.ui
 
 import app.couchmate.tr
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,6 +25,8 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -75,6 +79,17 @@ object Palette {
 
 fun hhmm(sec: Long): String = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(sec * 1000))
 
+/** True inside a card or row that has focus: one-line texts there scroll sideways when they don't fit. */
+val LocalFocused = compositionLocalOf { false }
+
+/** A long one-line text scrolls sideways (marquee) while [on] – only when it doesn't fit; otherwise nothing moves. */
+@OptIn(ExperimentalFoundationApi::class)
+fun Modifier.scrollWhen(on: Boolean): Modifier =
+    if (on) this.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 900, repeatDelayMillis = 1500) else this
+
+/** Ellipsis at rest, cut off (to scroll) while focused. */
+fun overflowWhen(on: Boolean) = if (on) TextOverflow.Clip else TextOverflow.Ellipsis
+
 /** A focusable row: transparent at rest, accent coloured when focused. */
 @Composable
 fun FocusRow(
@@ -86,13 +101,14 @@ fun FocusRow(
     onLongClick: (() -> Unit)? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
+    var focused by remember { mutableStateOf(false) }
     Surface(
         onClick = onClick,
         onLongClick = onLongClick,
         modifier = modifier
             .fillMaxWidth()
             .height(height)
-            .onFocusChanged { if (it.isFocused) onFocus() },
+            .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocus() },
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
         colors = ClickableSurfaceDefaults.colors(
@@ -103,11 +119,13 @@ fun FocusRow(
             pressedContainerColor = Palette.Accent,
         ),
     ) {
-        Row(
-            Modifier.fillMaxSize().padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            content = content,
-        )
+        CompositionLocalProvider(LocalFocused provides focused) {
+            Row(
+                Modifier.fillMaxSize().padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                content = content,
+            )
+        }
     }
 }
 
@@ -396,6 +414,7 @@ fun PosterCard(
     caption: String? = null,
     onLongClick: (() -> Unit)? = null,
 ) {
+    var focused by remember { mutableStateOf(false) }
     Column(modifier) {
         Surface(
             onClick = onClick,
@@ -403,7 +422,7 @@ fun PosterCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
-                .onFocusChanged { if (it.isFocused) onFocus() },
+                .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocus() },
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
             border = ClickableSurfaceDefaults.border(
@@ -433,15 +452,15 @@ fun PosterCard(
         }
         if (caption != null) {
             Text(caption, fontSize = 12.sp, color = Palette.Accent, fontWeight = FontWeight.SemiBold, maxLines = 1,
-                modifier = Modifier.padding(top = 6.dp, start = 2.dp))
+                modifier = Modifier.padding(top = 14.dp, start = 2.dp))
         }
         Text(
             title,
             fontSize = 13.sp,
-            color = Palette.Dim,
+            color = if (focused) Palette.Text else Palette.Dim,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 6.dp, start = 2.dp, end = 2.dp),
+            overflow = overflowWhen(focused),
+            modifier = Modifier.padding(top = if (caption != null) 2.dp else 14.dp, start = 2.dp, end = 2.dp).scrollWhen(focused),
         )
     }
 }

@@ -30,6 +30,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -128,6 +129,8 @@ internal fun ViewContext.StyledText(node: JSONObject, t: String, modifier: Modif
     val st = styleOf(style)
     val explicit = string(node.opt("color")).ifEmpty { null }
     val color = explicit?.let { colorOf(it) } ?: st.color ?: if (style == "soft") LocalContentColor.current.copy(alpha = 0.7f) else LocalContentColor.current
+    // One line in a focused card or row: scrolls sideways when it doesn't fit.
+    val scroll = LocalFocused.current && node.optInt("maxLines", Int.MAX_VALUE) == 1
     Text(
         if (st.upper) t.uppercase(I18n.locale) else t,
         fontSize = (node.opt("size") as? Number)?.toFloat()?.sp ?: st.size,
@@ -135,8 +138,8 @@ internal fun ViewContext.StyledText(node: JSONObject, t: String, modifier: Modif
         color = color,
         letterSpacing = st.spacing,
         maxLines = node.optInt("maxLines", Int.MAX_VALUE),
-        overflow = TextOverflow.Ellipsis,
-        modifier = base(node, modifier),
+        overflow = if (scroll) TextOverflow.Clip else TextOverflow.Ellipsis,
+        modifier = base(node, modifier).scrollWhen(scroll),
     )
 }
 
@@ -346,6 +349,7 @@ internal fun ItemBox(
 ) {
     val width = dpOf(node.opt("itemWidth"))
     val height = dpOf(node.opt("itemHeight"))
+    var focused by remember { mutableStateOf(false) }
     when (style) {
         "row" -> Row(verticalAlignment = Alignment.CenterVertically) {
             FocusRow(onClick = onClick, onLongClick = onLongClick, selected = selected, height = height ?: 56.dp, onFocus = onFocus, modifier = Modifier.weight(1f).then(focusMod)) {
@@ -366,29 +370,30 @@ internal fun ItemBox(
         "card" -> Surface(
             onClick = onClick, onLongClick = onLongClick,
             modifier = focusMod.then(if (width != null) Modifier.width(width) else Modifier).then(if (height != null) Modifier.height(height) else Modifier)
-                .onFocusChanged { if (it.isFocused) onFocus() },
+                .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocus() },
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
             colors = ClickableSurfaceDefaults.colors(
                 containerColor = if (selected) Palette.AccentSoft else Palette.Panel, contentColor = Palette.Text,
                 focusedContainerColor = Color.White, focusedContentColor = Color.Black,
             ),
-        ) { with(ctx) { Block(template) } }
+        ) { CompositionLocalProvider(LocalFocused provides focused) { with(ctx) { Block(template) } } }
         "poster" -> Column(if (width != null) Modifier.width(width) else Modifier) {
             Surface(
                 onClick = onClick, onLongClick = onLongClick,
-                modifier = focusMod.fillMaxWidth().aspectRatio(node.optDouble("aspect", 2.0 / 3.0).toFloat()).onFocusChanged { if (it.isFocused) onFocus() },
+                modifier = focusMod.fillMaxWidth().aspectRatio(node.optDouble("aspect", 2.0 / 3.0).toFloat()).onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocus() },
                 shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
                 scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
                 border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Color.White), shape = RoundedCornerShape(8.dp))),
                 colors = ClickableSurfaceDefaults.colors(containerColor = Palette.PanelHi, focusedContainerColor = Palette.PanelHi),
             ) { with(ctx) { Block(template, Modifier.fillMaxSize()) } }
             with(ctx) {
+                val sub = string(node.opt("sublabel"))
                 string(node.opt("sublabel")).takeIf { it.isNotEmpty() }?.let {
-                    Text(it, fontSize = 12.sp, color = Palette.Accent, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.padding(top = 6.dp, start = 2.dp))
+                    Text(it, fontSize = 12.sp, color = Palette.Accent, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.padding(top = 14.dp, start = 2.dp))
                 }
                 string(node.opt("label")).takeIf { it.isNotEmpty() }?.let {
-                    Text(cleanTitle(it), fontSize = 13.sp, color = Palette.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp, start = 2.dp, end = 2.dp))
+                    Text(cleanTitle(it), fontSize = 13.sp, color = if (focused) Palette.Text else Palette.Dim, maxLines = 1, overflow = overflowWhen(focused), modifier = Modifier.padding(top = if (sub.isNotEmpty()) 2.dp else 14.dp, start = 2.dp, end = 2.dp).scrollWhen(focused))
                 }
             }
         }
