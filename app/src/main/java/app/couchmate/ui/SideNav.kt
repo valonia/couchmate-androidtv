@@ -58,6 +58,14 @@ import androidx.tv.material3.Text
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import app.couchmate.Media
+import app.couchmate.Seasons
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.platform.LocalContext
+import coil.compose.AsyncImagePainter
+import coil.compose.rememberAsyncImagePainter
+import coil.request.ImageRequest
+import kotlinx.coroutines.delay
 import app.couchmate.Member
 import app.couchmate.MenuEntry
 import app.couchmate.R
@@ -129,7 +137,7 @@ fun SideNav(
     ) {
         // Logo
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(48.dp).padding(start = 10.dp)) {
-            Image(painterResource(R.drawable.logo_mark), contentDescription = null, modifier = Modifier.size(width = 36.dp, height = 25.dp))
+            LogoMark()
             Label(expanded) {
                 Row(Modifier.padding(start = 12.dp)) {
                     Text("Couch", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Palette.Text)
@@ -292,3 +300,29 @@ private fun Members(connected: Boolean, members: List<Member>, error: String?, e
     }
 }
 
+
+/**
+ * The couch in the menu – dressed up for Christmas, Easter, Halloween … when [Seasons] has a picture for today.
+ * The seasonal picture has room around the couch for its decorations, so it is drawn larger than (and centred on)
+ * the normal logo's box, with the couch at the same size and place. Until it has loaded, the normal logo shows.
+ */
+@Composable
+private fun LogoMark() {
+    val context = LocalContext.current
+    val url by produceState<String?>(null) {
+        while (true) {
+            value = Seasons.logoUrl(context)
+            delay(60 * 60 * 1000L) // a TV app can stay open for days: look at the date again every hour
+        }
+    }
+    Box(Modifier.size(width = 36.dp, height = 25.dp), contentAlignment = Alignment.Center) {
+        val seasonal = url?.let {
+            rememberAsyncImagePainter(ImageRequest.Builder(context).data(it).size(300, 264).build())
+        }
+        if (seasonal != null && seasonal.state is AsyncImagePainter.State.Success) {
+            Image(seasonal, contentDescription = null, modifier = Modifier.requiredSize(width = 45.dp, height = 39.6.dp))
+        } else {
+            Image(painterResource(R.drawable.logo_mark), contentDescription = null, modifier = Modifier.size(width = 36.dp, height = 25.dp))
+        }
+    }
+}
