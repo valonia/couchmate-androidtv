@@ -104,6 +104,7 @@ fun SearchScreen(sync: SyncClient, api: Api) {
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         // ---- search field
         var focused by remember { mutableStateOf(false) }
+        var typing by rememberTyping()
         Box(
             Modifier
                 .fillMaxWidth(0.6f)
@@ -114,6 +115,7 @@ fun SearchScreen(sync: SyncClient, api: Api) {
             BasicTextField(
                 value = query,
                 onValueChange = { query = it },
+                readOnly = !typing,
                 singleLine = true,
                 textStyle = TextStyle(color = Palette.Text, fontSize = 22.sp),
                 cursorBrush = SolidColor(Palette.Accent),
@@ -125,15 +127,8 @@ fun SearchScreen(sync: SyncClient, api: Api) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .focusRequester(fieldFocus)
-                    .onFocusChanged { focused = it.isFocused }
-                    .onPreviewKeyEvent { ev ->
-                        if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                        when (ev.key) {
-                            Key.DirectionDown -> focusManager.moveFocus(FocusDirection.Down)
-                            Key.DirectionUp -> focusManager.moveFocus(FocusDirection.Up)
-                            else -> false
-                        }
-                    },
+                    .onFocusChanged { focused = it.isFocused; if (!it.isFocused) typing = true }
+                    .onPreviewKeyEvent { ev -> tvFieldKeys(ev, typing, query.isEmpty(), focusManager) { typing = true; keyboard?.show() } },
                 decorationBox = { inner ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         androidx.tv.material3.Icon(androidx.compose.material.icons.Icons.Filled.Search, contentDescription = null, tint = Palette.Dim, modifier = Modifier.size(26.dp))

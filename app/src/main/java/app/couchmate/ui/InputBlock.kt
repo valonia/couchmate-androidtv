@@ -56,6 +56,7 @@ internal fun ViewContext.InputBlock(node: JSONObject, modifier: Modifier) {
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     var focused by remember { mutableStateOf(false) }
+    var typing by rememberTyping()
     if (node.optBoolean("autofocus")) LaunchedEffect(Unit) { delay(150); runCatching { focus.requestFocus() } }
     Box(
         base(node, modifier, skipPadding = true)
@@ -66,6 +67,7 @@ internal fun ViewContext.InputBlock(node: JSONObject, modifier: Modifier) {
         BasicTextField(
             value = value,
             onValueChange = { state[key] = it },
+            readOnly = !typing,
             singleLine = true,
             textStyle = TextStyle(color = Palette.Text, fontSize = 22.sp),
             cursorBrush = SolidColor(Palette.Accent),
@@ -74,17 +76,8 @@ internal fun ViewContext.InputBlock(node: JSONObject, modifier: Modifier) {
             modifier = Modifier
                 .fillMaxWidth()
                 .focusRequester(focus)
-                .onFocusChanged { focused = it.isFocused }
-                .onPreviewKeyEvent { ev ->
-                    if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                    when (ev.key) {
-                        Key.DirectionDown -> focusManager.moveFocus(FocusDirection.Down)
-                        Key.DirectionUp -> focusManager.moveFocus(FocusDirection.Up)
-                        // Nothing typed: ◀ goes to the menu (otherwise it moves the cursor).
-                        Key.DirectionLeft -> value.isEmpty() && focusManager.moveFocus(FocusDirection.Left)
-                        else -> false
-                    }
-                },
+                .onFocusChanged { focused = it.isFocused; if (!it.isFocused) typing = true }
+                .onPreviewKeyEvent { ev -> tvFieldKeys(ev, typing, value.isEmpty(), focusManager) { typing = true; keyboard?.show() } },
             decorationBox = { inner ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (node.has("icon")) {
